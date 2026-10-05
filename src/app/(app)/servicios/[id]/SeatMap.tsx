@@ -50,6 +50,9 @@ function Grid({
               return <div key={j} className="w-[26px]" />;
             }
             const width = cell.wide ? "134px" : "62px";
+            if (cell.type === "blank") {
+              return <div key={j} style={{ width }} />;
+            }
             if (cell.type === "amenity") {
               return (
                 <div

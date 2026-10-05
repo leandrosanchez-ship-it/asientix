@@ -8,12 +8,14 @@
 export type SeatCell =
   | { type: "seat"; numero: number; wide?: boolean }
   | { type: "amenity"; label: string; wide?: boolean }
+  | { type: "blank"; wide?: boolean }
   | { type: "gap" };
 
 const s = (numero: number): SeatCell => ({ type: "seat", numero });
 const sw = (numero: number): SeatCell => ({ type: "seat", numero, wide: true });
 const a = (label: string, wide = false): SeatCell => ({ type: "amenity", label, wide });
 const g = (): SeatCell => ({ type: "gap" });
+const blank = (wide = false): SeatCell => ({ type: "blank", wide });
 
 export const SUPERIOR_ROWS: SeatCell[][] = [
   [s(13), s(12), g(), s(10), s(11)],
@@ -53,7 +55,7 @@ export const INFERIOR_ROWS: SeatCell[][] = [
  * inferior sigue a continuación.
  *
  * El esquema de un servicio NO se guarda aparte: se deduce de las butacas que
- * ya tiene (ver esquemaDe), así los servicios existentes siguen siendo
+ * ya tiene (ver layoutDeServicio), así los servicios existentes siguen siendo
  * esquema 1 sin tocar la base.
  */
 export type Esquema = 1 | 2 | 3;
@@ -111,13 +113,51 @@ export function layoutDe(esquema: Esquema) {
   };
 }
 
+/** Butacas del piso inferior, siempre las mismas (4 filas de 2 + 1). */
+export const BUTACAS_PISO_INFERIOR = 12;
+
 /**
- * Deduce el esquema de un servicio a partir de sus butacas guardadas: en el
- * esquema 1 histórico la butaca 1 está en el piso inferior; en los nuevos está
- * en el superior, y el esquema 3 tiene 52 butacas arriba (el 2 tiene 48).
+ * "Todo cama": cada fila es 2 butacas del lado Calle + 1 ancha del lado
+ * Vereda (igual que el piso inferior). `total` es la cantidad de butacas del
+ * coche entero: 12 van abajo y el resto arriba; si sobran 1 o 2 en la última
+ * fila, se completa de izquierda a derecha y el resto queda vacío.
  */
-export function esquemaDe(asientos: { numero: number; piso: string }[]): Esquema {
+export function layoutCama(total: number) {
+  const arriba = Math.max(total - BUTACAS_PISO_INFERIOR, 0);
+  const llenas = Math.floor(arriba / 3);
+  const resto = arriba % 3;
+  const rows: SeatCell[][] = Array.from({ length: llenas }, () => [s(0), s(0), g(), sw(0)]);
+  if (resto === 1) rows.push([s(0), blank(), g(), blank(true)]);
+  if (resto === 2) rows.push([s(0), s(0), g(), blank(true)]);
+  const sup = numerar(rows, 1);
+  const inf = numerar(INFERIOR_ROWS, sup.siguiente);
+  return {
+    superiorRows: sup.rows,
+    inferiorRows: inf.rows,
+    superiorIds: numerosDe(sup.rows),
+    inferiorIds: numerosDe(inf.rows),
+  };
+}
+
+/** Tipo de butaca para mostrar: en un coche "Cama" todas lo son; si no, arriba es semi-cama. */
+export function tipoAsiento(tipoCoche: string, piso: string): "Semi-Cama" | "Cama" {
+  return tipoCoche === "Cama" || piso === "inferior" ? "Cama" : "Semi-Cama";
+}
+
+/**
+ * Disposición real de un servicio, deducida de sus butacas guardadas (no hay
+ * columna aparte): en el esquema 1 histórico la butaca 1 está en el piso
+ * inferior; en los nuevos está en el superior. Ahí, tipo "Cama" = todo cama
+ * (la cantidad sale de cuántas butacas tiene); si no, el esquema 3 tiene 52
+ * butacas arriba y el 2 tiene 48.
+ */
+export function layoutDeServicio(tipoCoche: string, asientos: { numero: number; piso: string }[]) {
   const uno = asientos.find((a) => a.numero === 1);
-  if (!uno || uno.piso === "inferior") return 1;
-  return asientos.filter((a) => a.piso === "superior").length >= 52 ? 3 : 2;
+  const nuevo = !!uno && uno.piso === "superior";
+  const base = !nuevo
+    ? layoutDe(1)
+    : tipoCoche === "Cama"
+      ? layoutCama(asientos.length)
+      : layoutDe(asientos.filter((a) => a.piso === "superior").length >= 52 ? 3 : 2);
+  return { ...base, superiorTipo: tipoAsiento(tipoCoche, "superior") };
 }

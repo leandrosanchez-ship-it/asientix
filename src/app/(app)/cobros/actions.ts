@@ -89,6 +89,129 @@ export async function agregarPagoManual(input: {
   revalidatePath("/caja");
 }
 
+type Supa = Awaited<ReturnType<typeof createClient>>;
+
+async function reservaSaldada(supabase: Supa, reservaId: string) {
+  const { data: rps } = await supabase
+    .from("reserva_pasajeros")
+    .select("id, asiento_id, precio")
+    .eq("reserva_id", reservaId)
+    .eq("estado", "activo");
+  const lista = rps ?? [];
+  const { data: pagos } = await supabase
+    .from("pagos")
+    .select("reserva_pasajero_id, monto")
+    .in("reserva_pasajero_id", lista.map((x) => x.id));
+  const pagado = new Map<string, number>();
+  (pagos ?? []).forEach((p) => pagado.set(p.reserva_pasajero_id, (pagado.get(p.reserva_pasajero_id) ?? 0) + Number(p.monto)));
+  return {
+    saldada: lista.every((x) => Number(x.precio) - (pagado.get(x.id) ?? 0) <= 0.5),
+    asientoIds: lista.map((x) => x.asiento_id),
+  };
+}
+
+// Solo toca los asientos si el cambio hizo que la reserva pasara de saldada a
+// no saldada (vuelve a seña) o al revés (pasa a ocupado) — no corrige estados
+// que ya venían desfasados de antes.
+async function sincronizarAsientos(supabase: Supa, reservaId: string, eraSaldada: boolean) {
+  const { saldada, asientoIds } = await reservaSaldada(supabase, reservaId);
+  if (!eraSaldada && saldada) {
+    await supabase.from("asientos").update({ estado: "ocupado" }).in("id", asientoIds).eq("estado", "pendiente");
+  } else if (eraSaldada && !saldada) {
+    await supabase.from("asientos").update({ estado: "pendiente" }).in("id", asientoIds).eq("estado", "ocupado");
+  }
+}
+
+function fechaArgentina(iso: string) {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+}
+
+async function cargarPagoPropio(supabase: Supa, pagoId: string) {
+  const { data: pago } = await supabase.from("pagos").select("id, reserva_pasajero_id, monto, fecha").eq("id", pagoId).single();
+  if (!pago) throw new Error("No se encontró el pago");
+  const { data: rp } = await supabase
+    .from("reserva_pasajeros")
+    .select("id, reserva_id, precio")
+    .eq("id", pago.reserva_pasajero_id)
+    .single();
+  if (!rp) throw new Error("No se encontró el pasajero de este pago");
+  return { pago, rp };
+}
+
+export async function editarPago(input: {
+  pagoId: string;
+  monto: number;
+  medioPago: MedioPago;
+  moneda: Moneda | null;
+  fecha: string; // YYYY-MM-DD
+}) {
+  const usuario = await getCurrentUser();
+  if (!usuario || !usuario.agenciaId || !tienePermiso(usuario, "cobros")) throw new Error("No autorizado");
+  if (!Number.isFinite(input.monto) || input.monto <= 0) throw new Error("El monto tiene que ser mayor a 0");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fecha)) throw new Error("Fecha inválida");
+  if (input.fecha > hoyArgentina()) throw new Error("La fecha del pago no puede ser futura");
+
+  const supabase = await createClient();
+  const { pago, rp } = await cargarPagoPropio(supabase, input.pagoId);
+
+  const { data: otros } = await supabase.from("pagos").select("monto").eq("reserva_pasajero_id", rp.id).neq("id", pago.id);
+  const otrosPagado = (otros ?? []).reduce((s, p) => s + Number(p.monto), 0);
+  const maximo = Number(rp.precio) - otrosPagado;
+  if (input.monto > maximo + 0.5) {
+    throw new Error(`El monto supera lo que le falta a este pasajero (${Math.max(Math.round(maximo), 0).toLocaleString("es-AR")})`);
+  }
+
+  const { saldada: eraSaldada } = await reservaSaldada(supabase, rp.reserva_id);
+
+  // Si no cambió el día, se conserva la hora original del pago.
+  const cambio: Record<string, unknown> = {
+    monto: Math.round(input.monto * 100) / 100,
+    medio_pago: input.medioPago,
+    moneda: input.medioPago === "efectivo" ? input.moneda : null,
+  };
+  if (input.fecha !== fechaArgentina(pago.fecha)) {
+    cambio.fecha = input.fecha === hoyArgentina() ? new Date().toISOString() : `${input.fecha}T15:00:00Z`;
+  }
+  const { error } = await supabase.from("pagos").update(cambio).eq("id", pago.id);
+  if (error) throw new Error(error.message);
+
+  await sincronizarAsientos(supabase, rp.reserva_id, eraSaldada);
+  await supabase.from("eventos_reserva").insert({
+    reserva_id: rp.reserva_id,
+    usuario_id: usuario.id,
+    accion: "pago_registrado",
+    detalle: { monto: input.monto, editado: true, montoAnterior: Number(pago.monto) },
+  });
+
+  revalidatePath("/cobros");
+  revalidatePath("/cobros/planilla");
+  revalidatePath("/caja");
+}
+
+export async function eliminarPago(input: { pagoId: string }) {
+  const usuario = await getCurrentUser();
+  if (!usuario || !usuario.agenciaId || !tienePermiso(usuario, "cobros")) throw new Error("No autorizado");
+
+  const supabase = await createClient();
+  const { pago, rp } = await cargarPagoPropio(supabase, input.pagoId);
+  const { saldada: eraSaldada } = await reservaSaldada(supabase, rp.reserva_id);
+
+  const { error } = await supabase.from("pagos").delete().eq("id", pago.id);
+  if (error) throw new Error(error.message);
+
+  await sincronizarAsientos(supabase, rp.reserva_id, eraSaldada);
+  await supabase.from("eventos_reserva").insert({
+    reserva_id: rp.reserva_id,
+    usuario_id: usuario.id,
+    accion: "pago_registrado",
+    detalle: { monto: Number(pago.monto), eliminado: true },
+  });
+
+  revalidatePath("/cobros");
+  revalidatePath("/cobros/planilla");
+  revalidatePath("/caja");
+}
+
 export async function registrarPago(input: {
   reservaId: string;
   monto: number;

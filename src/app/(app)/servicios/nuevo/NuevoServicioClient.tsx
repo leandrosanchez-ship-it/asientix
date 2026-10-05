@@ -7,21 +7,20 @@ import { crearServicio } from "./actions";
 import { crearHotel, crearAsistencia, crearCoordinador, crearTransporte } from "../../proveedores/actions";
 import { ACCENT } from "@/lib/theme";
 import { HABITACIONES } from "@/lib/habitacion";
-import { ESQUEMAS, layoutDe, type Esquema, type SeatCell } from "@/lib/seat-layout";
+import { ESQUEMAS, BUTACAS_PISO_INFERIOR, layoutDe, layoutCama, type Esquema, type SeatCell } from "@/lib/seat-layout";
 
 const NUEVO = "__nuevo__";
 
 // Mini-plano del piso superior para elegir el esquema a ojo, sin tener que
 // crear el servicio para ver cómo queda.
-function EsquemaPreview({ esquema }: { esquema: Esquema }) {
-  const { superiorRows } = layoutDe(esquema);
-  const ancho = (c: SeatCell) => (c.type === "gap" ? 8 : c.type === "amenity" ? 34 : 16);
+function EsquemaPreview({ rows: superiorRows }: { rows: SeatCell[][] }) {
+  const ancho = (c: SeatCell) => (c.type === "gap" ? 8 : c.wide ? 34 : 16);
   return (
     <div className="flex flex-col gap-[3px] rounded-lg border border-line bg-[#FBFBFA] p-2.5">
       {superiorRows.map((row, i) => (
         <div key={i} className="flex justify-center gap-[3px]">
           {row.map((c, j) =>
-            c.type === "gap" ? (
+            c.type === "gap" || c.type === "blank" ? (
               <div key={j} style={{ width: ancho(c) }} />
             ) : c.type === "amenity" ? (
               <div
@@ -313,6 +312,7 @@ export function NuevoServicioClient({
           precioPasaje: form.precio,
           moneda: form.moneda,
           esquema,
+          cantidadAsientos: form.asientos,
           incluyeHotel,
           hotelId: form.hotelId,
           tiposHabitacionDisponibles: selectedHab,
@@ -381,7 +381,9 @@ export function NuevoServicioClient({
               placeholder="40"
               type="number"
             />
-            <div className="mt-1 text-[11.5px] text-ink-faint">Máximo 90 butacas por coche.</div>
+            <div className="mt-1 text-[11.5px] text-ink-faint">
+              Máximo 90 butacas por coche. Se usa con coche Cama (todo cama).
+            </div>
           </div>
           <div>
             <Field label="Precio del pasaje (opcional)" value={form.precio} onChange={(v) => setField("precio", v)} placeholder="$ 45.000" />
@@ -403,6 +405,21 @@ export function NuevoServicioClient({
           </div>
         </div>
 
+        {form.tipo === "Cama" ? (
+          <>
+            <SectionLabel>Disposición todo cama</SectionLabel>
+            <div className="mb-[22px] grid grid-cols-[170px_1fr] items-start gap-4">
+              <EsquemaPreview rows={layoutCama(Number(form.asientos) || 0).superiorRows} />
+              <div className="text-[12px] leading-relaxed text-ink-soft">
+                Todas las butacas son cama: en cada fila van <b>2 del lado Calle y 1 del lado Vereda</b>. De las{" "}
+                <b>{form.asientos || 0}</b> butacas, {BUTACAS_PISO_INFERIOR} van en el piso inferior y las{" "}
+                <b>{Math.max((Number(form.asientos) || 0) - BUTACAS_PISO_INFERIOR, 0)}</b> restantes en el superior (se
+                muestra la vista previa del piso superior). Cambiá la cantidad de asientos para ajustarlo.
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
         <SectionLabel>Esquema de butacas (piso superior)</SectionLabel>
         <div className="mb-[22px] grid grid-cols-3 gap-3">
           {ESQUEMAS.map((e) => {
@@ -418,12 +435,14 @@ export function NuevoServicioClient({
                 <div className="text-[13px] font-bold text-ink" style={activo ? { color: ACCENT } : undefined}>
                   {e.label}
                 </div>
-                <EsquemaPreview esquema={e.value} />
+                <EsquemaPreview rows={layoutDe(e.value).superiorRows} />
                 <div className="text-[11px] leading-snug text-ink-faint">{e.descripcion}</div>
               </button>
             );
           })}
         </div>
+          </>
+        )}
 
         <SectionLabel>Servicios adicionales</SectionLabel>
         <div className="mb-[22px] flex flex-col gap-3">

@@ -27,7 +27,8 @@ function tituloEvento(accion: string, motivo: string | null, detalle: Record<str
   }
   if (accion === "pago_registrado") {
     const monto = detalle?.monto as number | undefined;
-    return monto ? `Pago registrado — ${formatMonto(monto, moneda)}` : "Pago registrado";
+    const prefijo = detalle?.eliminado ? "Pago eliminado" : detalle?.editado ? "Pago modificado" : "Pago registrado";
+    return monto ? `${prefijo} — ${formatMonto(monto, moneda)}` : prefijo;
   }
   if (accion === "cancelada") {
     const asiento = detalle?.asiento as number | undefined;

@@ -3,7 +3,7 @@
 import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { agregarPagoManual } from "../actions";
+import { agregarPagoManual, editarPago, eliminarPago } from "../actions";
 import { ACCENT } from "@/lib/theme";
 import { formatMonto, parseArsMoney } from "@/lib/format";
 import type { MedioPago, Moneda } from "@/lib/types";
@@ -44,6 +44,10 @@ function hoyArgentina() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 }
 
+function fechaArgentina(iso: string) {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+}
+
 function fechaCorta(iso: string) {
   return new Date(iso).toLocaleDateString("es-AR", {
     day: "2-digit",
@@ -71,6 +75,7 @@ export function PlanillaClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [abierta, setAbierta] = useState<string | null>(null);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
   const [fecha, setFecha] = useState(hoyArgentina());
   const [monto, setMonto] = useState("");
   const [medio, setMedio] = useState<MedioPago>("efectivo");
@@ -84,8 +89,35 @@ export function PlanillaClient({
   const totalPagado = filas.reduce((s, f) => s + pagadoDe(f), 0);
   const totalSaldo = totalPrecio - totalPagado;
 
+  function editar(f: FilaPlanilla, p: PagoPlanilla) {
+    setAbierta(f.id);
+    setEditandoId(p.id);
+    setFecha(fechaArgentina(p.fecha));
+    setMonto(String(p.monto));
+    setMedio(p.medio as MedioPago);
+    setMonedaEfectivo(p.moneda ?? moneda);
+    setError(null);
+  }
+
+  function eliminar() {
+    if (!editandoId) return;
+    if (!window.confirm("¿Eliminar este pago? Esta acción no se puede deshacer.")) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        await eliminarPago({ pagoId: editandoId });
+        setAbierta(null);
+        setEditandoId(null);
+        router.refresh();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Error inesperado");
+      }
+    });
+  }
+
   function abrir(f: FilaPlanilla) {
     setAbierta(f.id);
+    setEditandoId(null);
     setFecha(hoyArgentina());
     setMonto(String(Math.max(Math.round(f.precio - pagadoDe(f)), 0)));
     setMedio("efectivo");
@@ -102,14 +134,11 @@ export function PlanillaClient({
     setError(null);
     startTransition(async () => {
       try {
-        await agregarPagoManual({
-          reservaPasajeroId: f.id,
-          monto: montoNum,
-          medioPago: medio,
-          moneda: medio === "efectivo" ? monedaEfectivo : null,
-          fecha,
-        });
+        const datos = { monto: montoNum, medioPago: medio, moneda: medio === "efectivo" ? monedaEfectivo : null, fecha };
+        if (editandoId) await editarPago({ pagoId: editandoId, ...datos });
+        else await agregarPagoManual({ reservaPasajeroId: f.id, ...datos });
         setAbierta(null);
+        setEditandoId(null);
         router.refresh();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Error inesperado");
@@ -197,6 +226,14 @@ export function PlanillaClient({
                               {p ? (
                                 <div>
                                   <span className="font-bold text-ink">{formatMonto(p.monto, moneda)}</span>
+                                  <button
+                                    type="button"
+                                    title="Editar o eliminar este pago"
+                                    onClick={() => editar(f, p)}
+                                    className="ml-1.5 text-[11px] text-ink-faint hover:text-accent"
+                                  >
+                                    ✎
+                                  </button>
                                   <div className="text-[10.5px] text-ink-faint">
                                     {fechaCorta(p.fecha)} · {MEDIO_CORTO[p.medio] ?? p.medio}
                                     {p.medio === "efectivo" && p.moneda && p.moneda !== moneda ? ` (${p.moneda})` : ""}
@@ -232,7 +269,7 @@ export function PlanillaClient({
                           <td colSpan={columnasPago + 7} className="border border-line px-3 py-3">
                             <div className="flex flex-wrap items-end gap-3">
                               <div className="text-[12px] font-bold text-ink">
-                                Nuevo pago · {f.pasajero} (asiento {f.asiento})
+                                {editandoId ? "Editar pago" : "Nuevo pago"} · {f.pasajero} (asiento {f.asiento})
                               </div>
                               <label className="text-[11px] text-ink-soft">
                                 Fecha
@@ -286,8 +323,29 @@ export function PlanillaClient({
                                 style={{ background: ACCENT }}
                                 className="rounded-md px-3.5 py-2 text-[12px] font-bold text-white disabled:opacity-55"
                               >
-                                {isPending ? "Guardando…" : "Guardar pago"}
+                                {isPending ? "Guardando…" : editandoId ? "Guardar cambios" : "Guardar pago"}
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAbierta(null);
+                                  setEditandoId(null);
+                                }}
+                                disabled={isPending}
+                                className="rounded-md border border-line bg-white px-3.5 py-2 text-[12px] font-bold text-ink-soft"
+                              >
+                                Cancelar
+                              </button>
+                              {editandoId && (
+                                <button
+                                  type="button"
+                                  onClick={eliminar}
+                                  disabled={isPending}
+                                  className="rounded-md border border-[#F8C6C6] bg-white px-3.5 py-2 text-[12px] font-bold text-[#B91C1C] disabled:opacity-55"
+                                >
+                                  Eliminar pago
+                                </button>
+                              )}
                             </div>
                             {error && <div className="mt-2 text-xs font-semibold text-red-600">{error}</div>}
                           </td>

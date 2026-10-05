@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { habitacionLabel as habitacionLabelFn } from "@/lib/habitacion";
 import { regimenLabel } from "@/lib/regimen";
+import { tipoAsiento } from "@/lib/seat-layout";
 
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const MESES = [
@@ -45,7 +46,7 @@ export default async function VerificarPage({ params }: PageProps<"/verificar/[c
 
   const { data: servicio } = await supabase
     .from("servicios")
-    .select("origen, destino, fecha, hora, unidad, agencia_id, hotel_id, asistencia_id, observaciones_ids")
+    .select("origen, destino, fecha, hora, tipo_coche, unidad, agencia_id, hotel_id, asistencia_id, observaciones_ids")
     .eq("id", reserva.servicio_id)
     .single();
 
@@ -100,7 +101,7 @@ export default async function VerificarPage({ params }: PageProps<"/verificar/[c
       return {
         nombre: `${cliente.apellido}, ${cliente.nombre}`,
         asiento: asiento.numero as number,
-        tipoAsiento: asiento.piso === "superior" ? "Semi-Cama" : "Cama",
+        tipoAsiento: tipoAsiento(servicio.tipo_coche, asiento.piso),
         esResponsable: g.es_responsable as boolean,
         embarque: (g.embarque as string) || null,
       };

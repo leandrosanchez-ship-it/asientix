@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { ACCENT } from "@/lib/theme";
-import { layoutDe, esquemaDe, type SeatCell } from "@/lib/seat-layout";
+import { layoutDeServicio, tipoAsiento, type SeatCell } from "@/lib/seat-layout";
 import { habitacionLabel as habitacionLabelFn } from "@/lib/habitacion";
 import { regimenLabel } from "@/lib/regimen";
 import { formatMonto } from "@/lib/format";
@@ -153,7 +153,10 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   ]);
 
   const { data: asientosServicio } = await supabase.from("asientos").select("numero, piso").eq("servicio_id", reserva.servicio_id);
-  const layout = layoutDe(esquemaDe((asientosServicio ?? []).map((a) => ({ numero: a.numero as number, piso: a.piso as string }))));
+  const layout = layoutDeServicio(
+    servicio.tipo_coche,
+    (asientosServicio ?? []).map((a) => ({ numero: a.numero as number, piso: a.piso as string })),
+  );
 
   const asientoPorId = new Map((asientosData ?? []).map((a) => [a.id, a]));
   const clientePorId = new Map((clientesData ?? []).map((c) => [c.id, c]));
@@ -169,7 +172,8 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
         // semi-cama, piso inferior = cama en la disposición real del coche),
         // no el `tipo_coche` genérico del servicio — un mismo servicio
         // "Ambos" puede vender asientos de los dos tipos en la misma salida.
-        tipoAsiento: asiento.piso === "superior" ? "Semi-Cama" : "Cama",
+        tipoAsiento: tipoAsiento(servicio.tipo_coche, asiento.piso),
+        piso: asiento.piso as string,
         nombre: `${cliente.apellido}, ${cliente.nombre}`,
         dni: cliente.dni || "—",
         esResponsable: g.es_responsable,
@@ -277,8 +281,8 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // pueda no coincidir con la del coche real que finalmente sale, esto
   // ubica el lugar por posición física (fila, lado, piso). Solo se dibuja
   // el/los piso(s) donde el grupo realmente tiene butacas.
-  const numerosSuperior = new Set(pasajeros.filter((p) => p.tipoAsiento === "Semi-Cama").map((p) => p.asiento));
-  const numerosInferior = new Set(pasajeros.filter((p) => p.tipoAsiento === "Cama").map((p) => p.asiento));
+  const numerosSuperior = new Set(pasajeros.filter((p) => p.piso === "superior").map((p) => p.asiento));
+  const numerosInferior = new Set(pasajeros.filter((p) => p.piso === "inferior").map((p) => p.asiento));
   if (numerosSuperior.size > 0 || numerosInferior.size > 0) {
     doc.moveDown(0.2);
     doc

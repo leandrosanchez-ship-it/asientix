@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser, tienePermiso } from "@/lib/current-user";
-import { layoutDe, type Esquema } from "@/lib/seat-layout";
+import { layoutDe, layoutCama, BUTACAS_PISO_INFERIOR, type Esquema } from "@/lib/seat-layout";
 import { parseArsMoney, capitalizarPalabras } from "@/lib/format";
 import type { Moneda, TipoHabitacion } from "@/lib/types";
 
@@ -17,6 +17,7 @@ export interface CrearServicioInput {
   precioPasaje: string;
   moneda: Moneda;
   esquema: Esquema;
+  cantidadAsientos: string;
   incluyeHotel: boolean;
   hotelId: string;
   tiposHabitacionDisponibles: TipoHabitacion[];
@@ -43,6 +44,17 @@ export async function crearServicio(input: CrearServicioInput) {
   if (precioPasaje !== null && precioPasaje <= 0) {
     throw new Error("El precio del pasaje tiene que ser mayor a 0");
   }
+
+  // Coche "Cama": todo cama, la cantidad de asientos del form define el
+  // tamaño. Si no, esquema 1, 2 o 3 del piso superior semi-cama. Se valida
+  // antes de crear nada, para no dejar un servicio sin butacas.
+  const esCama = input.tipoCoche === "Cama";
+  const total = Number(input.cantidadAsientos);
+  if (esCama && (!Number.isInteger(total) || total <= BUTACAS_PISO_INFERIOR || total > 90)) {
+    throw new Error(`Con coche Cama, la cantidad de asientos tiene que estar entre ${BUTACAS_PISO_INFERIOR + 1} y 90.`);
+  }
+  const esquema: Esquema = input.esquema === 2 || input.esquema === 3 ? input.esquema : 1;
+  const disposicion = esCama ? layoutCama(total) : layoutDe(esquema);
 
   const supabase = await createClient();
 
@@ -74,10 +86,7 @@ export async function crearServicio(input: CrearServicioInput) {
     .single();
   if (error || !servicio) throw new Error(error?.message ?? "No se pudo crear el servicio");
 
-  // Numeración real de doble piso según el esquema elegido (ver seat-layout.ts)
-  // — no depende de la "cantidad de asientos" del form.
-  const esquema: Esquema = input.esquema === 2 || input.esquema === 3 ? input.esquema : 1;
-  const { superiorIds, inferiorIds } = layoutDe(esquema);
+  const { superiorIds, inferiorIds } = disposicion;
   const asientos = [
     ...superiorIds.map((numero) => ({ servicio_id: servicio.id, numero, piso: "superior", estado: "libre" })),
     ...inferiorIds.map((numero) => ({ servicio_id: servicio.id, numero, piso: "inferior", estado: "libre" })),

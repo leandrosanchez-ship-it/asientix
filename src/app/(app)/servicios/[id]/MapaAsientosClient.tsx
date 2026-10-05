@@ -15,7 +15,7 @@ import type {
   Servicio,
   TipoHabitacion,
 } from "@/lib/types";
-import { layoutDe, esquemaDe } from "@/lib/seat-layout";
+import { layoutDeServicio } from "@/lib/seat-layout";
 import { SeatMap, type SeatVM } from "./SeatMap";
 import { ReservationWizard, type PasajeroForm } from "./ReservationWizard";
 import { SeatDetailModal, habitacionLabel, type GrupoInfo } from "./SeatDetailModal";
@@ -112,7 +112,7 @@ export function MapaAsientosClient({
       .reduce((sum, p) => sum + p.monto, 0);
   }
 
-  const layout = useMemo(() => layoutDe(esquemaDe(asientos)), [asientos]);
+  const layout = useMemo(() => layoutDeServicio(servicio.tipoCoche, asientos), [servicio.tipoCoche, asientos]);
   const superiorLibres = layout.superiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
   const inferiorLibres = layout.inferiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
   const superiorSena = layout.superiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "pendiente").length;
@@ -496,7 +496,7 @@ export function MapaAsientosClient({
 
       <div className="flex items-center justify-center gap-2.5 border-b border-line bg-white px-8 py-3.5">
         <FloorTab active={floor === "superior"} onClick={() => setFloor("superior")}>
-          Piso superior · Semi cama{" "}
+          Piso superior · {layout.superiorTipo === "Cama" ? "Cama" : "Semi cama"}{" "}
           <span className="opacity-75">
             ({superiorLibres} libres{superiorSena > 0 ? ` · ${superiorSena} seña` : ""})
           </span>
