@@ -5,7 +5,7 @@ import QRCode from "qrcode";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { ACCENT } from "@/lib/theme";
-import { SUPERIOR_ROWS, INFERIOR_ROWS, type SeatCell } from "@/lib/seat-layout";
+import { layoutDe, esquemaDe, type SeatCell } from "@/lib/seat-layout";
 import { habitacionLabel as habitacionLabelFn } from "@/lib/habitacion";
 import { regimenLabel } from "@/lib/regimen";
 import { formatMonto } from "@/lib/format";
@@ -152,6 +152,9 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
       : Promise.resolve({ data: [] }),
   ]);
 
+  const { data: numerosServicio } = await supabase.from("asientos").select("numero").eq("servicio_id", reserva.servicio_id);
+  const layout = layoutDe(esquemaDe((numerosServicio ?? []).map((a) => a.numero as number)));
+
   const asientoPorId = new Map((asientosData ?? []).map((a) => [a.id, a]));
   const clientePorId = new Map((clientesData ?? []).map((c) => [c.id, c]));
 
@@ -293,8 +296,8 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
     if (ambosPisos) {
       const cxSup = 32 + pageWidth / 4;
       const cxInf = 32 + (pageWidth * 3) / 4;
-      const sup = drawFloorMiniMap(doc, SUPERIOR_ROWS, numerosSuperior, cxSup, mapaY + 9);
-      const inf = drawFloorMiniMap(doc, INFERIOR_ROWS, numerosInferior, cxInf, mapaY + 9);
+      const sup = drawFloorMiniMap(doc, layout.superiorRows, numerosSuperior, cxSup, mapaY + 9);
+      const inf = drawFloorMiniMap(doc, layout.inferiorRows, numerosInferior, cxInf, mapaY + 9);
       alturaUsada = 9 + Math.max(sup.height, inf.height) + 9;
       doc.fillColor(INK_FAINT).fontSize(6.5).font("Helvetica-Bold").text("PISO SUPERIOR", 32, mapaY + 9 + sup.height + 1, {
         width: pageWidth / 2,
@@ -305,7 +308,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
         align: "center",
       });
     } else {
-      const rows = numerosSuperior.size > 0 ? SUPERIOR_ROWS : INFERIOR_ROWS;
+      const rows = numerosSuperior.size > 0 ? layout.superiorRows : layout.inferiorRows;
       const numeros = numerosSuperior.size > 0 ? numerosSuperior : numerosInferior;
       const m = drawFloorMiniMap(doc, rows, numeros, 32 + pageWidth / 2, mapaY + 9);
       alturaUsada = 9 + m.height + 9;

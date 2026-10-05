@@ -15,7 +15,7 @@ import type {
   Servicio,
   TipoHabitacion,
 } from "@/lib/types";
-import { SUPERIOR_IDS, INFERIOR_IDS } from "@/lib/mock-data";
+import { layoutDe, esquemaDe } from "@/lib/seat-layout";
 import { SeatMap, type SeatVM } from "./SeatMap";
 import { ReservationWizard, type PasajeroForm } from "./ReservationWizard";
 import { SeatDetailModal, habitacionLabel, type GrupoInfo } from "./SeatDetailModal";
@@ -112,10 +112,11 @@ export function MapaAsientosClient({
       .reduce((sum, p) => sum + p.monto, 0);
   }
 
-  const superiorLibres = SUPERIOR_IDS.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
-  const inferiorLibres = INFERIOR_IDS.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
-  const superiorSena = SUPERIOR_IDS.filter((n) => seatsByNumero.get(n)?.asiento.estado === "pendiente").length;
-  const inferiorSena = INFERIOR_IDS.filter((n) => seatsByNumero.get(n)?.asiento.estado === "pendiente").length;
+  const layout = useMemo(() => layoutDe(esquemaDe(asientos.map((a) => a.numero))), [asientos]);
+  const superiorLibres = layout.superiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
+  const inferiorLibres = layout.inferiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
+  const superiorSena = layout.superiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "pendiente").length;
+  const inferiorSena = layout.inferiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "pendiente").length;
 
   // Totales del encabezado: del SERVICIO completo (los dos pisos juntos), no
   // solo del piso que se está mirando — la seña se sacó de acá y se ve
@@ -509,7 +510,7 @@ export function MapaAsientosClient({
       </div>
 
       <div className="flex flex-1 justify-center p-9">
-        <SeatMap piso={floor} seatsByNumero={seatsByNumero} cartSet={cartSet} onSeatClick={onSeatClick} accent={ACCENT} />
+        <SeatMap piso={floor} rows={floor === "superior" ? layout.superiorRows : layout.inferiorRows} seatsByNumero={seatsByNumero} cartSet={cartSet} onSeatClick={onSeatClick} accent={ACCENT} />
       </div>
 
       {wizardOpen && (

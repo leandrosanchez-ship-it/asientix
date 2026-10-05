@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser, tienePermiso } from "@/lib/current-user";
-import { SUPERIOR_IDS, INFERIOR_IDS } from "@/lib/mock-data";
+import { layoutDe, type Esquema } from "@/lib/seat-layout";
 import { parseArsMoney, capitalizarPalabras } from "@/lib/format";
 import type { Moneda, TipoHabitacion } from "@/lib/types";
 
@@ -16,6 +16,7 @@ export interface CrearServicioInput {
   unidad: string;
   precioPasaje: string;
   moneda: Moneda;
+  esquema: Esquema;
   incluyeHotel: boolean;
   hotelId: string;
   tiposHabitacionDisponibles: TipoHabitacion[];
@@ -73,11 +74,13 @@ export async function crearServicio(input: CrearServicioInput) {
     .single();
   if (error || !servicio) throw new Error(error?.message ?? "No se pudo crear el servicio");
 
-  // Numeración real de doble piso — misma disposición física para todos los
-  // servicios (ver SeatMap.tsx), no depende de la "cantidad de asientos" del form.
+  // Numeración real de doble piso según el esquema elegido (ver seat-layout.ts)
+  // — no depende de la "cantidad de asientos" del form.
+  const esquema: Esquema = input.esquema === 2 || input.esquema === 3 ? input.esquema : 1;
+  const { superiorIds, inferiorIds } = layoutDe(esquema);
   const asientos = [
-    ...SUPERIOR_IDS.map((numero) => ({ servicio_id: servicio.id, numero, piso: "superior", estado: "libre" })),
-    ...INFERIOR_IDS.map((numero) => ({ servicio_id: servicio.id, numero, piso: "inferior", estado: "libre" })),
+    ...superiorIds.map((numero) => ({ servicio_id: servicio.id, numero, piso: "superior", estado: "libre" })),
+    ...inferiorIds.map((numero) => ({ servicio_id: servicio.id, numero, piso: "inferior", estado: "libre" })),
   ];
   const { error: asientosError } = await supabase.from("asientos").insert(asientos);
   if (asientosError) throw new Error(asientosError.message);

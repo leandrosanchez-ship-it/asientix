@@ -7,8 +7,39 @@ import { crearServicio } from "./actions";
 import { crearHotel, crearAsistencia, crearCoordinador, crearTransporte } from "../../proveedores/actions";
 import { ACCENT } from "@/lib/theme";
 import { HABITACIONES } from "@/lib/habitacion";
+import { ESQUEMAS, layoutDe, type Esquema, type SeatCell } from "@/lib/seat-layout";
 
 const NUEVO = "__nuevo__";
+
+// Mini-plano del piso superior para elegir el esquema a ojo, sin tener que
+// crear el servicio para ver cómo queda.
+function EsquemaPreview({ esquema }: { esquema: Esquema }) {
+  const { superiorRows } = layoutDe(esquema);
+  const ancho = (c: SeatCell) => (c.type === "gap" ? 8 : c.type === "amenity" ? 34 : 16);
+  return (
+    <div className="flex flex-col gap-[3px] rounded-lg border border-line bg-[#FBFBFA] p-2.5">
+      {superiorRows.map((row, i) => (
+        <div key={i} className="flex justify-center gap-[3px]">
+          {row.map((c, j) =>
+            c.type === "gap" ? (
+              <div key={j} style={{ width: ancho(c) }} />
+            ) : c.type === "amenity" ? (
+              <div
+                key={j}
+                style={{ width: ancho(c) }}
+                className="flex h-3.5 items-center justify-center rounded-[3px] border border-dashed border-[#C7CBD1] text-[6px] font-bold leading-none text-ink-soft"
+              >
+                {c.label}
+              </div>
+            ) : (
+              <div key={j} style={{ width: ancho(c) }} className="h-3.5 rounded-[3px] bg-[#22C55E]/70" />
+            ),
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 const TIPOS_COCHE = ["Semi-Cama", "Cama", "Ambos"];
 
 interface Form {
@@ -120,6 +151,7 @@ export function NuevoServicioClient({
   const [error, setError] = useState<string | null>(null);
 
   const [form, setForm] = useState<Form>(emptyForm());
+  const [esquema, setEsquema] = useState<Esquema>(1);
   const [incluyeHotel, setIncluyeHotel] = useState(false);
   const [incluyeAsistencia, setIncluyeAsistencia] = useState(false);
   const [incluyeExcursion, setIncluyeExcursion] = useState(false);
@@ -280,6 +312,7 @@ export function NuevoServicioClient({
           unidad: form.unidad,
           precioPasaje: form.precio,
           moneda: form.moneda,
+          esquema,
           incluyeHotel,
           hotelId: form.hotelId,
           tiposHabitacionDisponibles: selectedHab,
@@ -368,6 +401,28 @@ export function NuevoServicioClient({
             </select>
             <div className="mt-1 text-[11.5px] text-ink-faint">Define en qué moneda se ve el saldo en Cobros.</div>
           </div>
+        </div>
+
+        <SectionLabel>Esquema de butacas (piso superior)</SectionLabel>
+        <div className="mb-[22px] grid grid-cols-3 gap-3">
+          {ESQUEMAS.map((e) => {
+            const activo = esquema === e.value;
+            return (
+              <button
+                key={e.value}
+                type="button"
+                onClick={() => setEsquema(e.value)}
+                style={activo ? { borderColor: ACCENT, background: "#F2F9F9" } : undefined}
+                className="flex flex-col gap-2 rounded-[10px] border-2 border-line p-2.5 text-left"
+              >
+                <div className="text-[13px] font-bold text-ink" style={activo ? { color: ACCENT } : undefined}>
+                  {e.label}
+                </div>
+                <EsquemaPreview esquema={e.value} />
+                <div className="text-[11px] leading-snug text-ink-faint">{e.descripcion}</div>
+              </button>
+            );
+          })}
         </div>
 
         <SectionLabel>Servicios adicionales</SectionLabel>

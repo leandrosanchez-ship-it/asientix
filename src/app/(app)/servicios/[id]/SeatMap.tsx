@@ -1,7 +1,7 @@
 "use client";
 
 import type { Asiento, Cliente } from "@/lib/types";
-import { SUPERIOR_ROWS, INFERIOR_ROWS, type SeatCell as Cell } from "@/lib/seat-layout";
+import type { SeatCell as Cell } from "@/lib/seat-layout";
 
 export interface SeatVM {
   asiento: Asiento;
@@ -84,12 +84,14 @@ function Grid({
 
 export function SeatMap({
   piso,
+  rows,
   seatsByNumero,
   cartSet,
   onSeatClick,
   accent,
 }: {
   piso: "superior" | "inferior";
+  rows: Cell[][];
   seatsByNumero: Map<number, SeatVM>;
   cartSet: Set<number>;
   onSeatClick: (numero: number) => void;
@@ -130,7 +132,7 @@ export function SeatMap({
       </div>
 
       <Grid
-        rows={piso === "superior" ? SUPERIOR_ROWS : INFERIOR_ROWS}
+        rows={rows}
         seatsByNumero={seatsByNumero}
         cartSet={cartSet}
         onSeatClick={onSeatClick}
