@@ -152,8 +152,8 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
       : Promise.resolve({ data: [] }),
   ]);
 
-  const { data: numerosServicio } = await supabase.from("asientos").select("numero").eq("servicio_id", reserva.servicio_id);
-  const layout = layoutDe(esquemaDe((numerosServicio ?? []).map((a) => a.numero as number)));
+  const { data: asientosServicio } = await supabase.from("asientos").select("numero, piso").eq("servicio_id", reserva.servicio_id);
+  const layout = layoutDe(esquemaDe((asientosServicio ?? []).map((a) => ({ numero: a.numero as number, piso: a.piso as string }))));
 
   const asientoPorId = new Map((asientosData ?? []).map((a) => [a.id, a]));
   const clientePorId = new Map((clientesData ?? []).map((c) => [c.id, c]));

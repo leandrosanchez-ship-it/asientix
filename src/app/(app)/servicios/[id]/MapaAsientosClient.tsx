@@ -112,7 +112,7 @@ export function MapaAsientosClient({
       .reduce((sum, p) => sum + p.monto, 0);
   }
 
-  const layout = useMemo(() => layoutDe(esquemaDe(asientos.map((a) => a.numero))), [asientos]);
+  const layout = useMemo(() => layoutDe(esquemaDe(asientos)), [asientos]);
   const superiorLibres = layout.superiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
   const inferiorLibres = layout.inferiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
   const superiorSena = layout.superiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "pendiente").length;

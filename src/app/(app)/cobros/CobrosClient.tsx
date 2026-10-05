@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { registrarPago } from "./actions";
 import { descargarBoletoPdf } from "@/lib/descargar-boleto";
 import { Toast } from "@/components/Toast";
@@ -137,19 +138,28 @@ export function CobrosClient({ filasIniciales }: { filasIniciales: FilaCobro[] }
             Reservas con saldo pendiente de pago — una reserva de varios asientos cuenta como una sola deuda.
           </p>
         </div>
-        <div className="text-right">
-          <div className="text-[11px] uppercase tracking-wide text-ink-faint">Total pendiente</div>
-          <div className="flex justify-end gap-3">
-            {(Object.entries(totalPendientePorMoneda) as [Moneda, number][])
-              .filter(([, monto]) => monto > 0)
-              .map(([moneda, monto]) => (
-                <div key={moneda} className="text-[22px] font-extrabold text-[#B91C1C]">
-                  {fmt(monto, moneda)}
-                </div>
-              ))}
-            {Object.values(totalPendientePorMoneda).every((m) => !m) && (
-              <div className="text-[22px] font-extrabold text-[#B91C1C]">$0</div>
-            )}
+        <div className="flex items-end gap-6 text-right">
+          <Link
+            href="/cobros/planilla"
+            style={{ color: ACCENT, borderColor: ACCENT }}
+            className="whitespace-nowrap rounded-[9px] border bg-white px-3.5 py-2 text-xs font-bold"
+          >
+            Planilla de pagos por salida →
+          </Link>
+          <div>
+            <div className="text-[11px] uppercase tracking-wide text-ink-faint">Total pendiente</div>
+            <div className="flex justify-end gap-3">
+              {(Object.entries(totalPendientePorMoneda) as [Moneda, number][])
+                .filter(([, monto]) => monto > 0)
+                .map(([moneda, monto]) => (
+                  <div key={moneda} className="text-[22px] font-extrabold text-[#B91C1C]">
+                    {fmt(monto, moneda)}
+                  </div>
+                ))}
+              {Object.values(totalPendientePorMoneda).every((m) => !m) && (
+                <div className="text-[22px] font-extrabold text-[#B91C1C]">$0</div>
+              )}
+            </div>
           </div>
         </div>
       </div>

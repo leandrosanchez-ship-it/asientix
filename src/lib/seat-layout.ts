@@ -47,12 +47,14 @@ export const INFERIOR_ROWS: SeatCell[][] = [
  *      butacas 20 y 21) y en el lugar donde estaba la Escalera quedan 2
  *      butacas extra (61 y 62). Mismo total de butacas que el esquema 1.
  *  3 — sin Escalera ni Café: esos 2 lugares pasan a ser 4 butacas (61 a 64).
- * Las butacas nuevas arrancan en 61 para no pisar la numeración que ya usan
- * los servicios cargados.
+ * Numeración: el esquema 1 conserva la histórica (superior 10-55 + 59-60,
+ * inferior 1-9 + 56-58). Los esquemas 2 y 3 cuentan desde 01 en el piso
+ * superior, fila por fila de izquierda a derecha hacia abajo, y el piso
+ * inferior sigue a continuación.
  *
- * El esquema de un servicio NO se guarda aparte: se deduce de los números de
- * butaca que tiene (ver esquemaDe), así los servicios existentes siguen
- * siendo esquema 1 sin tocar la base.
+ * El esquema de un servicio NO se guarda aparte: se deduce de las butacas que
+ * ya tiene (ver esquemaDe), así los servicios existentes siguen siendo
+ * esquema 1 sin tocar la base.
  */
 export type Esquema = 1 | 2 | 3;
 
@@ -84,20 +86,38 @@ function numerosDe(rows: SeatCell[][]): number[] {
   return rows.flatMap((r) => r.flatMap((c) => (c.type === "seat" ? [c.numero] : [])));
 }
 
+function numerar(rows: SeatCell[][], desde: number) {
+  let n = desde;
+  const numeradas = rows.map((row) => row.map((c): SeatCell => (c.type === "seat" ? { ...c, numero: n++ } : c)));
+  return { rows: numeradas, siguiente: n };
+}
+
 export function layoutDe(esquema: Esquema) {
-  const superiorRows = superiorRowsDe(esquema);
+  if (esquema === 1) {
+    return {
+      superiorRows: SUPERIOR_ROWS,
+      inferiorRows: INFERIOR_ROWS,
+      superiorIds: numerosDe(SUPERIOR_ROWS),
+      inferiorIds: numerosDe(INFERIOR_ROWS),
+    };
+  }
+  const sup = numerar(superiorRowsDe(esquema), 1);
+  const inf = numerar(INFERIOR_ROWS, sup.siguiente);
   return {
-    superiorRows,
-    inferiorRows: INFERIOR_ROWS,
-    superiorIds: numerosDe(superiorRows),
-    inferiorIds: numerosDe(INFERIOR_ROWS),
+    superiorRows: sup.rows,
+    inferiorRows: inf.rows,
+    superiorIds: numerosDe(sup.rows),
+    inferiorIds: numerosDe(inf.rows),
   };
 }
 
-/** Deduce el esquema de un servicio a partir de los números de butaca que tiene guardados. */
-export function esquemaDe(numeros: number[]): Esquema {
-  const set = new Set(numeros);
-  if (set.has(63)) return 3;
-  if (set.has(61)) return 2;
-  return 1;
+/**
+ * Deduce el esquema de un servicio a partir de sus butacas guardadas: en el
+ * esquema 1 histórico la butaca 1 está en el piso inferior; en los nuevos está
+ * en el superior, y el esquema 3 tiene 52 butacas arriba (el 2 tiene 48).
+ */
+export function esquemaDe(asientos: { numero: number; piso: string }[]): Esquema {
+  const uno = asientos.find((a) => a.numero === 1);
+  if (!uno || uno.piso === "inferior") return 1;
+  return asientos.filter((a) => a.piso === "superior").length >= 52 ? 3 : 2;
 }

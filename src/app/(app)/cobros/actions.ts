@@ -5,6 +5,90 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser, tienePermiso } from "@/lib/current-user";
 import type { MedioPago, Moneda } from "@/lib/types";
 
+function hoyArgentina() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+}
+
+/**
+ * Pago manual desde la planilla por salida: va a UN pasajero puntual (no se
+ * reparte por reserva como registrarPago) y con la fecha que se elija, para
+ * poder cargar cobros que ya se hicieron en otro momento.
+ */
+export async function agregarPagoManual(input: {
+  reservaPasajeroId: string;
+  monto: number;
+  medioPago: MedioPago;
+  moneda: Moneda | null;
+  fecha: string; // YYYY-MM-DD
+}) {
+  const usuario = await getCurrentUser();
+  if (!usuario || !usuario.agenciaId || !tienePermiso(usuario, "cobros")) throw new Error("No autorizado");
+  if (!Number.isFinite(input.monto) || input.monto <= 0) throw new Error("El monto tiene que ser mayor a 0");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fecha)) throw new Error("Fecha inválida");
+  if (input.fecha > hoyArgentina()) throw new Error("La fecha del pago no puede ser futura");
+
+  const supabase = await createClient();
+
+  const { data: rp } = await supabase
+    .from("reserva_pasajeros")
+    .select("id, reserva_id, precio, estado")
+    .eq("id", input.reservaPasajeroId)
+    .single();
+  if (!rp || rp.estado !== "activo") throw new Error("No se encontró el pasajero");
+
+  const { data: pagosRp } = await supabase.from("pagos").select("monto").eq("reserva_pasajero_id", rp.id);
+  const pagado = (pagosRp ?? []).reduce((s, p) => s + Number(p.monto), 0);
+  const saldo = Number(rp.precio) - pagado;
+  if (input.monto > saldo + 0.5) {
+    throw new Error(`El monto supera el saldo de este pasajero (${Math.max(Math.round(saldo), 0).toLocaleString("es-AR")})`);
+  }
+
+  // Hoy: con la hora real. Otro día: mediodía de Argentina (15:00 UTC), para
+  // que caiga en ese día calendario tanto en Caja como en Reportes.
+  const fecha = input.fecha === hoyArgentina() ? new Date().toISOString() : `${input.fecha}T15:00:00Z`;
+
+  const { error } = await supabase.from("pagos").insert({
+    reserva_pasajero_id: rp.id,
+    monto: Math.round(input.monto * 100) / 100,
+    medio_pago: input.medioPago,
+    moneda: input.medioPago === "efectivo" ? input.moneda : null,
+    fecha,
+  });
+  if (error) throw new Error(error.message);
+
+  // Si con esto toda la reserva quedó saldada, sus asientos en seña pasan a ocupado.
+  const { data: rpsReserva } = await supabase
+    .from("reserva_pasajeros")
+    .select("id, asiento_id, precio")
+    .eq("reserva_id", rp.reserva_id)
+    .eq("estado", "activo");
+  const ids = (rpsReserva ?? []).map((x) => x.id);
+  const { data: pagosReserva } = await supabase.from("pagos").select("reserva_pasajero_id, monto").in("reserva_pasajero_id", ids);
+  const pagadoPorRp = new Map<string, number>();
+  (pagosReserva ?? []).forEach((p) =>
+    pagadoPorRp.set(p.reserva_pasajero_id, (pagadoPorRp.get(p.reserva_pasajero_id) ?? 0) + Number(p.monto)),
+  );
+  const saldada = (rpsReserva ?? []).every((x) => Number(x.precio) - (pagadoPorRp.get(x.id) ?? 0) <= 0.5);
+  if (saldada) {
+    await supabase
+      .from("asientos")
+      .update({ estado: "ocupado" })
+      .in("id", (rpsReserva ?? []).map((x) => x.asiento_id))
+      .eq("estado", "pendiente");
+  }
+
+  await supabase.from("eventos_reserva").insert({
+    reserva_id: rp.reserva_id,
+    usuario_id: usuario.id,
+    accion: "pago_registrado",
+    detalle: { monto: input.monto, manual: true, fecha: input.fecha },
+  });
+
+  revalidatePath("/cobros");
+  revalidatePath("/cobros/planilla");
+  revalidatePath("/caja");
+}
+
 export async function registrarPago(input: {
   reservaId: string;
   monto: number;
