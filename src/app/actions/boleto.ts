@@ -101,7 +101,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   const { data: servicio } = await supabase
     .from("servicios")
     .select(
-      "origen, destino, fecha, hora, tipo_coche, unidad, moneda, hotel_id, asistencia_id, coordinador_id, transporte_id, observaciones_ids, agencia_id",
+      "origen, destino, fecha, hora, tipo_coche, unidad, moneda, hotel_id, asistencia_id, coordinador_id, transporte_id, observaciones_ids, esquema, agencia_id",
     )
     .eq("id", reserva.servicio_id)
     .single();
@@ -156,6 +156,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   const layout = layoutDeServicio(
     servicio.tipo_coche,
     (asientosServicio ?? []).map((a) => ({ numero: a.numero as number, piso: a.piso as string })),
+    servicio.esquema as number | null,
   );
 
   const asientoPorId = new Map((asientosData ?? []).map((a) => [a.id, a]));

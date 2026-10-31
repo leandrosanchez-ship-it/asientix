@@ -107,6 +107,7 @@ export interface Servicio {
   coordinadorId: string | null;
   transporteId: string | null;
   observacionesIds: string[];
+  esquema?: number | null; // esquema de butacas del piso superior (1, 2 o 3)
 }
 
 export type PisoAsiento = "superior" | "inferior";

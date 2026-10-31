@@ -1,7 +1,6 @@
 /**
  * Disposición física real del coche (misma que en el mockup original,
- * Main.dc.html) — numeración no correlativa, respeta la que ya usa la
- * agencia. Única fuente de verdad: la usan tanto SeatMap.tsx (mapa
+ * Main.dc.html). Única fuente de verdad: la usan tanto SeatMap.tsx (mapa
  * interactivo) como boleto.ts (mini-mapa de ubicación en el voucher impreso)
  * y la página pública de verificación, para que los tres coincidan siempre.
  */
@@ -17,6 +16,10 @@ const a = (label: string, wide = false): SeatCell => ({ type: "amenity", label, 
 const g = (): SeatCell => ({ type: "gap" });
 const blank = (wide = false): SeatCell => ({ type: "blank", wide });
 
+// Disposición base del piso superior (esquema 1) y del inferior. Los números
+// de acá son los HISTÓRICOS (13 arriba a la izquierda): solo los usan los
+// servicios viejos cuya butaca 1 está en el piso inferior (ver
+// layoutDeServicio). Los servicios nuevos se renumeran desde 01 con numerar().
 export const SUPERIOR_ROWS: SeatCell[][] = [
   [s(13), s(12), g(), s(10), s(11)],
   [s(15), s(14), g(), a("Escalera", true)],
@@ -49,14 +52,11 @@ export const INFERIOR_ROWS: SeatCell[][] = [
  *      butacas 20 y 21) y en el lugar donde estaba la Escalera quedan 2
  *      butacas extra (61 y 62). Mismo total de butacas que el esquema 1.
  *  3 — sin Escalera ni Café: esos 2 lugares pasan a ser 4 butacas (61 a 64).
- * Numeración: el esquema 1 conserva la histórica (superior 10-55 + 59-60,
- * inferior 1-9 + 56-58). Los esquemas 2 y 3 cuentan desde 01 en el piso
- * superior, fila por fila de izquierda a derecha hacia abajo, y el piso
- * inferior sigue a continuación.
+ * Numeración (los tres esquemas): desde 01 en el piso superior, fila por fila
+ * de izquierda a derecha hacia abajo, y el piso inferior sigue a continuación.
  *
- * El esquema de un servicio NO se guarda aparte: se deduce de las butacas que
- * ya tiene (ver layoutDeServicio), así los servicios existentes siguen siendo
- * esquema 1 sin tocar la base.
+ * El esquema se guarda en servicios.esquema (migración 0012): el 1 y el 2 tienen
+ * las mismas butacas numeradas, así que no se pueden distinguir sin guardarlo.
  */
 export type Esquema = 1 | 2 | 3;
 
@@ -95,14 +95,6 @@ function numerar(rows: SeatCell[][], desde: number) {
 }
 
 export function layoutDe(esquema: Esquema) {
-  if (esquema === 1) {
-    return {
-      superiorRows: SUPERIOR_ROWS,
-      inferiorRows: INFERIOR_ROWS,
-      superiorIds: numerosDe(SUPERIOR_ROWS),
-      inferiorIds: numerosDe(INFERIOR_ROWS),
-    };
-  }
   const sup = numerar(superiorRowsDe(esquema), 1);
   const inf = numerar(INFERIOR_ROWS, sup.siguiente);
   return {
@@ -145,19 +137,26 @@ export function tipoAsiento(tipoCoche: string, piso: string): "Semi-Cama" | "Cam
 }
 
 /**
- * Disposición real de un servicio, deducida de sus butacas guardadas (no hay
- * columna aparte): en el esquema 1 histórico la butaca 1 está en el piso
- * inferior; en los nuevos está en el superior. Ahí, tipo "Cama" = todo cama
- * (la cantidad sale de cuántas butacas tiene); si no, el esquema 3 tiene 52
- * butacas arriba y el 2 tiene 48.
+ * Disposición real de un servicio. `esquema` es el guardado en servicios.esquema.
+ * Un servicio viejo (anterior a la renumeración desde 01) se reconoce porque su
+ * butaca 1 está en el piso inferior: conserva su numeración histórica.
  */
-export function layoutDeServicio(tipoCoche: string, asientos: { numero: number; piso: string }[]) {
+export function layoutDeServicio(
+  tipoCoche: string,
+  asientos: { numero: number; piso: string }[],
+  esquema?: number | null,
+) {
   const uno = asientos.find((a) => a.numero === 1);
-  const nuevo = !!uno && uno.piso === "superior";
-  const base = !nuevo
-    ? layoutDe(1)
+  const viejo = !uno || uno.piso === "inferior";
+  const base = viejo
+    ? {
+        superiorRows: SUPERIOR_ROWS,
+        inferiorRows: INFERIOR_ROWS,
+        superiorIds: numerosDe(SUPERIOR_ROWS),
+        inferiorIds: numerosDe(INFERIOR_ROWS),
+      }
     : tipoCoche === "Cama"
       ? layoutCama(asientos.length)
-      : layoutDe(asientos.filter((a) => a.piso === "superior").length >= 52 ? 3 : 2);
+      : layoutDe(esquema === 2 || esquema === 3 ? esquema : asientos.filter((a) => a.piso === "superior").length >= 52 ? 3 : 1);
   return { ...base, superiorTipo: tipoAsiento(tipoCoche, "superior") };
 }

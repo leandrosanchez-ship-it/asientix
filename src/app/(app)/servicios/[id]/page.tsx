@@ -34,7 +34,7 @@ export default async function ServicioPage({ params }: PageProps<"/servicios/[id
       `id, agencia_id, origen, destino, fecha, hora, tipo_coche, unidad, precio_pasaje, moneda,
        incluye_hotel, hotel_id, tipos_habitacion_disponibles, cantidad_habitaciones,
        incluye_asistencia, asistencia_id, incluye_excursion, excursion_observaciones,
-       coordinador_id, transporte_id, observaciones_ids,
+       coordinador_id, transporte_id, observaciones_ids, esquema,
        asientos(id, servicio_id, numero, piso, estado),
        reservas(id, agencia_id, servicio_id, habitacion_tipo, regimen_comida, vendedor_id, codigo_validacion,
          reserva_pasajeros(id, reserva_id, asiento_id, cliente_id, es_responsable, precio, embarque, estado,
@@ -70,6 +70,7 @@ export default async function ServicioPage({ params }: PageProps<"/servicios/[id
     excursionObservaciones: s.excursion_observaciones ?? "",
     coordinadorId: s.coordinador_id,
     transporteId: s.transporte_id,
+    esquema: s.esquema,
     observacionesIds: s.observaciones_ids ?? [],
   };
 

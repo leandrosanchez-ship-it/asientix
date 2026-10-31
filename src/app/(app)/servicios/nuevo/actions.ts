@@ -81,6 +81,7 @@ export async function crearServicio(input: CrearServicioInput) {
       coordinador_id: input.coordinadorId || null,
       transporte_id: input.transporteId || null,
       observaciones_ids: input.observacionesIds,
+      esquema: esCama ? null : esquema,
     })
     .select("id")
     .single();
