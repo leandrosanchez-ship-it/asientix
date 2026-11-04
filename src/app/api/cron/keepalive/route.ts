@@ -22,5 +22,15 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true, ts: new Date().toISOString() });
+  // Anota cuándo corrió (migración 0013). Si la tabla todavía no existe, no
+  // pasa nada: el ping a `agencias` de arriba ya cumplió su función.
+  // `ultimo_cron` solo se actualiza cuando lo llama Vercel Cron (user-agent
+  // "vercel-cron/1.0"), así una llamada manual no tapa si el cron dejó de correr.
+  const ahora = new Date().toISOString();
+  const esCronDeVercel = (request.headers.get("user-agent") ?? "").startsWith("vercel-cron");
+  const { error: logError } = await supabase
+    .from("keepalive")
+    .upsert({ id: 1, ultimo_ping: ahora, ...(esCronDeVercel ? { ultimo_cron: ahora } : {}) });
+
+  return NextResponse.json({ ok: true, ts: ahora, registrado: !logError });
 }
