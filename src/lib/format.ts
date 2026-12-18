@@ -53,10 +53,15 @@ export function formatTelefonoWhatsapp(raw: string): string {
 
   if (d.startsWith("0")) d = d.slice(1);
 
-  for (const largoArea of [2, 3, 4]) {
-    if (d.slice(largoArea, largoArea + 2) === "15") {
-      d = d.slice(0, largoArea) + d.slice(largoArea + 2);
-      break;
+  // Un número argentino sin 0 ni 15 tiene SIEMPRE 10 dígitos. El "15" solo
+  // se quita si sobran justo esos 2: con 10 dígitos, un "15" es parte del
+  // número (ej. 3541 15-6273) y quitarlo lo dejaba con 8.
+  if (d.length === 12) {
+    for (const largoArea of [2, 3, 4]) {
+      if (d.slice(largoArea, largoArea + 2) === "15") {
+        d = d.slice(0, largoArea) + d.slice(largoArea + 2);
+        break;
+      }
     }
   }
 

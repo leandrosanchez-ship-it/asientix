@@ -46,7 +46,7 @@ export default async function VerificarPage({ params }: PageProps<"/verificar/[c
 
   const { data: servicio } = await supabase
     .from("servicios")
-    .select("origen, destino, fecha, hora, tipo_coche, unidad, agencia_id, hotel_id, asistencia_id, observaciones_ids")
+    .select("origen, destino, fecha, hora, tipo_coche, unidad, agencia_id, hotel_id, asistencia_id, incluye_hotel, incluye_asistencia, incluye_excursion, excursion_observaciones, observaciones_ids")
     .eq("id", reserva.servicio_id)
     .single();
 
@@ -152,20 +152,25 @@ export default async function VerificarPage({ params }: PageProps<"/verificar/[c
         </div>
       </div>
 
-      {(hotel || asistencia || (obsData && obsData.length > 0)) && (
+      {(servicio.incluye_hotel || servicio.incluye_asistencia || servicio.incluye_excursion || hotel || asistencia || (obsData && obsData.length > 0)) && (
         <div className="mt-5 border-t border-line pt-4">
           <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-ink-faint">Incluye</div>
           <div className="flex flex-col gap-2">
-            {hotel && (
+            {(servicio.incluye_hotel || hotel) && (
               <div className="rounded-lg bg-[#F4F5F7] px-3 py-2 text-[13px]">
-                <span className="font-bold text-ink">Hotel:</span> {hotel.nombre}
+                <span className="font-bold text-ink">Hotel:</span> {hotel?.nombre ?? "a confirmar"}
                 {habitacionLabel ? ` · Habitación ${habitacionLabel}` : ""}
                 {regimen ? ` · ${regimen}` : ""}
               </div>
             )}
-            {asistencia && (
+            {(servicio.incluye_asistencia || asistencia) && (
               <div className="rounded-lg bg-[#F4F5F7] px-3 py-2 text-[13px]">
-                <span className="font-bold text-ink">Asistencia al viajero:</span> {asistencia.nombre}
+                <span className="font-bold text-ink">Asistencia al viajero:</span> {asistencia?.nombre ?? "a confirmar"}
+              </div>
+            )}
+            {servicio.incluye_excursion && (
+              <div className="rounded-lg bg-[#F4F5F7] px-3 py-2 text-[13px]">
+                <span className="font-bold text-ink">Excursión:</span> {servicio.excursion_observaciones || "incluida"}
               </div>
             )}
             {(obsData ?? []).map((o) => (

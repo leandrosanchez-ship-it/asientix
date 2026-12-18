@@ -29,6 +29,13 @@ function fechaLarga(iso: string) {
 // pasajero ubica su lugar por POSICIÓN (fila, lado, piso) aunque el coche
 // real tenga una numeración distinta a la impresa. Devuelve el alto/ancho
 // realmente usado para poder acomodar lo que sigue debajo.
+const ALTO_MAXIMO_MAPA = 92;
+
+function medidaCasillero(filas: number) {
+  const cell = Math.min(5.5, ALTO_MAXIMO_MAPA / (filas * 1.2));
+  return { cell, gap: cell * 0.2 };
+}
+
 function drawFloorMiniMap(
   doc: PDFKit.PDFDocument,
   rows: SeatCell[][],
@@ -36,11 +43,9 @@ function drawFloorMiniMap(
   centerX: number,
   y: number,
 ) {
-  // Chico a propósito: son 13 filas en el piso superior nomás para mostrar
-  // la posición, y el voucher (A5) todavía no pagina solo si el contenido no
-  // entra — cuanto más compacto, menos riesgo de desbordar en un grupo grande.
-  const cell = 5.5;
-  const gap = 1.1;
+  // El casillero se achica en coches largos (todo cama de 90 butacas son 26
+  // filas) para que el plano nunca pase de ALTO_MAXIMO_MAPA.
+  const { cell, gap } = medidaCasillero(rows.length);
   const cellWidth = (c: SeatCell) => (c.type === "gap" ? cell * 0.55 : c.wide ? cell * 2 + gap : cell);
   const rowWidth = (row: SeatCell[]) => row.reduce((w, c) => w + cellWidth(c) + gap, -gap);
   const widths = rows.map(rowWidth);
@@ -86,7 +91,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
 
   const { data: rp } = await supabase
     .from("reserva_pasajeros")
-    .select("id, reserva_id, asiento_id, cliente_id, precio, es_responsable")
+    .select("id, reserva_id, asiento_id, cliente_id, precio, es_responsable, embarque")
     .eq("id", input.reservaPasajeroId)
     .single();
   if (!rp) throw new Error("No se encontró la reserva de este pasajero");
@@ -101,7 +106,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   const { data: servicio } = await supabase
     .from("servicios")
     .select(
-      "origen, destino, fecha, hora, tipo_coche, unidad, moneda, hotel_id, asistencia_id, coordinador_id, transporte_id, observaciones_ids, esquema, agencia_id",
+      "origen, destino, fecha, hora, tipo_coche, unidad, moneda, hotel_id, asistencia_id, coordinador_id, transporte_id, observaciones_ids, esquema, incluye_hotel, incluye_asistencia, incluye_excursion, excursion_observaciones, agencia_id",
     )
     .eq("id", reserva.servicio_id)
     .single();
@@ -112,7 +117,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // Todo el grupo (mismos compañeros de reserva), no solo este pasajero.
   const { data: grupoRp } = await supabase
     .from("reserva_pasajeros")
-    .select("id, asiento_id, cliente_id, precio, es_responsable")
+    .select("id, asiento_id, cliente_id, precio, es_responsable, embarque")
     .eq("reserva_id", rp.reserva_id)
     .eq("estado", "activo")
     .order("es_responsable", { ascending: false });
@@ -179,6 +184,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
         dni: cliente.dni || "—",
         esResponsable: g.es_responsable,
         precio: Number(g.precio),
+        embarque: (g.embarque as string | null) || null,
       };
     })
     .filter((p): p is NonNullable<typeof p> => p !== null)
@@ -208,9 +214,25 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
 
   const pageWidth = doc.page.width - 64;
+  const limite = () => doc.page.height - doc.page.margins.bottom;
+
+  // Cada bloque pide su alto antes de dibujarse: si no entra, pasa entero a la
+  // hoja siguiente (con una referencia de la reserva arriba), en vez de partirse.
+  function asegurar(alto: number) {
+    if (doc.y + alto <= limite()) return;
+    doc.addPage();
+    doc
+      .fillColor(INK_FAINT)
+      .fontSize(7.5)
+      .font("Helvetica-Bold")
+      .text(`${servicio!.origen} -> ${servicio!.destino} · ${fechaLarga(servicio!.fecha)} · ${reserva!.codigo_validacion ?? ""} (continúa)`, 32, 32, {
+        width: pageWidth,
+      });
+    doc.moveDown(0.8);
+  }
 
   // Header
-  doc.fillColor(INK_FAINT).fontSize(8).font("Helvetica-Bold").text("VOUCHER DE VIAJE · RESERVA GRUPAL", { characterSpacing: 0.5 });
+  doc.fillColor(INK_FAINT).fontSize(8).font("Helvetica-Bold").text(pasajeros.length > 1 ? "VOUCHER DE VIAJE · RESERVA GRUPAL" : "VOUCHER DE VIAJE", { characterSpacing: 0.5 });
   doc.moveDown(0.15);
   doc.fillColor(INK).fontSize(15).font("Helvetica-Bold").text(agencia?.nombre ?? "Asientix");
   doc.moveDown(0.6);
@@ -241,6 +263,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // hay paginación automática real para cuando no entra).
   const rowH = 30;
   pasajeros.forEach((p) => {
+    asegurar(rowH + 4);
     const rowY0 = doc.y;
 
     doc.fillColor(ACCENT).roundedRect(32, rowY0, 26, 16, 3).fillOpacity(0.12).fill();
@@ -255,7 +278,11 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
       .fillColor(INK_FAINT)
       .fontSize(8)
       .font("Helvetica")
-      .text(`DNI ${p.dni} · ${p.tipoAsiento}`, 66, rowY0 + 14, { width: nombreWidth, lineBreak: false });
+      .text(`DNI ${p.dni} · ${p.tipoAsiento}${p.embarque ? " · Embarque: " + p.embarque : ""}`, 66, rowY0 + 14, {
+        width: pageWidth - 34,
+        height: 10,
+        ellipsis: true,
+      });
 
     if (p.esResponsable) {
       doc
@@ -284,7 +311,18 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // el/los piso(s) donde el grupo realmente tiene butacas.
   const numerosSuperior = new Set(pasajeros.filter((p) => p.piso === "superior").map((p) => p.asiento));
   const numerosInferior = new Set(pasajeros.filter((p) => p.piso === "inferior").map((p) => p.asiento));
-  if (numerosSuperior.size > 0 || numerosInferior.size > 0) {
+  const pisos = [
+    { nombre: "PISO SUPERIOR", rows: layout.superiorRows, numeros: numerosSuperior },
+    { nombre: "PISO INFERIOR", rows: layout.inferiorRows, numeros: numerosInferior },
+  ].filter((p) => p.numeros.size > 0);
+  if (pisos.length > 0) {
+    const altoMapa = Math.max(
+      ...pisos.map((p) => {
+        const { cell, gap } = medidaCasillero(p.rows.length);
+        return p.rows.length * (cell + gap);
+      }),
+    );
+    asegurar(altoMapa + 46);
     doc.moveDown(0.2);
     doc
       .fillColor(INK_FAINT)
@@ -293,39 +331,22 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
       .text("UBICACIÓN EN EL COCHE", 32, doc.y, { width: pageWidth, align: "center", characterSpacing: 0.5 });
     doc.moveDown(0.15);
 
-    const ambosPisos = numerosSuperior.size > 0 && numerosInferior.size > 0;
     const mapaY = doc.y;
     doc.fillColor(INK_FAINT).fontSize(6).font("Helvetica-Bold").text("FRENTE", 32, mapaY, { width: pageWidth, align: "center" });
-    let alturaUsada = 10;
 
-    if (ambosPisos) {
-      const cxSup = 32 + pageWidth / 4;
-      const cxInf = 32 + (pageWidth * 3) / 4;
-      const sup = drawFloorMiniMap(doc, layout.superiorRows, numerosSuperior, cxSup, mapaY + 9);
-      const inf = drawFloorMiniMap(doc, layout.inferiorRows, numerosInferior, cxInf, mapaY + 9);
-      alturaUsada = 9 + Math.max(sup.height, inf.height) + 9;
-      doc.fillColor(INK_FAINT).fontSize(6.5).font("Helvetica-Bold").text("PISO SUPERIOR", 32, mapaY + 9 + sup.height + 1, {
-        width: pageWidth / 2,
-        align: "center",
-      });
-      doc.fillColor(INK_FAINT).fontSize(6.5).font("Helvetica-Bold").text("PISO INFERIOR", 32 + pageWidth / 2, mapaY + 9 + inf.height + 1, {
-        width: pageWidth / 2,
-        align: "center",
-      });
-    } else {
-      const rows = numerosSuperior.size > 0 ? layout.superiorRows : layout.inferiorRows;
-      const numeros = numerosSuperior.size > 0 ? numerosSuperior : numerosInferior;
-      const m = drawFloorMiniMap(doc, rows, numeros, 32 + pageWidth / 2, mapaY + 9);
-      alturaUsada = 9 + m.height + 9;
-    }
-
-    doc.y = mapaY + alturaUsada;
-    doc
-      .fillColor(INK_FAINT)
-      .fontSize(6)
-      .font("Helvetica-Bold")
-      .text("FONDO", 32, doc.y, { width: pageWidth, align: "center" });
-    doc.moveDown(0.15);
+    const anchoColumna = pageWidth / pisos.length;
+    let abajo = mapaY + 9;
+    pisos.forEach((p, i) => {
+      const m = drawFloorMiniMap(doc, p.rows, p.numeros, 32 + anchoColumna * i + anchoColumna / 2, mapaY + 9);
+      const yNombre = mapaY + 9 + m.height + 1;
+      doc
+        .fillColor(INK_FAINT)
+        .fontSize(6.5)
+        .font("Helvetica-Bold")
+        .text(p.nombre, 32 + anchoColumna * i, yNombre, { width: anchoColumna, align: "center" });
+      abajo = Math.max(abajo, yNombre + 9);
+    });
+    doc.y = abajo + 3;
   }
 
   doc.moveDown(0.1);
@@ -334,6 +355,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // que dependan de dónde quedó el cursor de la llamada anterior — así no
   // importa si "PRECIO TOTAL" y "EMITIDO" tienen distinto alto de línea.
   const colWidth = pageWidth / 2;
+  asegurar(30);
   const rowY = doc.y;
   doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text("PRECIO TOTAL", 32, rowY);
   doc.fillColor(INK).fontSize(10).font("Helvetica-Bold").text(formatMonto(precioTotal, moneda), 32, rowY + 12);
@@ -345,52 +367,57 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   );
   doc.y = rowY + 26;
 
-  // Adicionales
-  if (hotel || asistencia || coordinador || transporte || (obsData && obsData.length > 0)) {
+  // Adicionales. Manda lo que el servicio INCLUYE: aunque todavía no se haya
+  // elegido el proveedor, el pasajero tiene que ver que lo tiene (y su
+  // habitación y régimen), con el nombre "a confirmar".
+  const conHotel = !!(servicio.incluye_hotel || hotel);
+  const conAsistencia = !!(servicio.incluye_asistencia || asistencia);
+  const conExcursion = !!servicio.incluye_excursion;
+
+  function caja(titulo: string, principal: string, detalle?: string | null) {
+    const ancho = pageWidth - 20;
+    doc.fontSize(9).font("Helvetica-Bold");
+    const altoPrincipal = doc.heightOfString(principal, { width: ancho });
+    doc.fontSize(7.5).font("Helvetica");
+    const altoDetalle = detalle ? doc.heightOfString(detalle, { width: ancho }) + 1 : 0;
+    const alto = 16 + altoPrincipal + altoDetalle + 5;
+    asegurar(alto + 6);
+    const y0 = doc.y;
+    doc.rect(32, y0, pageWidth, alto).fillColor("#F4F5F7").fill();
+    doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text(titulo, 42, y0 + 6);
+    doc.fillColor(INK).fontSize(9).font("Helvetica-Bold").text(principal, 42, y0 + 15, { width: ancho });
+    if (detalle) doc.fillColor(INK_SOFT).fontSize(7.5).font("Helvetica").text(detalle, 42, doc.y + 1, { width: ancho });
+    doc.y = y0 + alto + 6;
+  }
+
+  if (conHotel || conAsistencia || conExcursion || coordinador || transporte || (obsData && obsData.length > 0)) {
     // Nunca se muestran datos de contacto del hotel/asistencia acá — son
     // proveedores de la agencia, no del pasajero; solo interesa el nombre
     // (y, si aplica, el tipo de habitación/régimen/tope de cobertura).
-    if (hotel) {
-      const y0 = doc.y;
-      const tieneDireccion = !!hotel.direccion;
-      const boxH = tieneDireccion ? 32 : 24;
-      doc.rect(32, y0, pageWidth, boxH).fillColor("#F4F5F7").fill();
-      doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text("HOTEL INCLUIDO", 42, y0 + 6);
-      doc
-        .fillColor(INK)
-        .fontSize(9)
-        .font("Helvetica-Bold")
-        .text(
-          `${hotel.nombre}${habitacionLabel ? " · Habitación " + habitacionLabel : ""}${regimen ? " · " + regimen : ""}`,
-          42,
-          y0 + 14,
-          { width: pageWidth - 20, lineBreak: false },
-        );
-      if (tieneDireccion) {
-        doc.fillColor(INK_SOFT).fontSize(7.5).font("Helvetica").text(hotel.direccion, 42, y0 + 24, { width: pageWidth - 20, lineBreak: false });
-      }
-      doc.y = y0 + boxH + 8;
+    if (conHotel) {
+      const habitacion = [habitacionLabel ? "Habitación " + habitacionLabel : null, regimen].filter(Boolean).join(" · ");
+      caja(
+        "HOTEL INCLUIDO",
+        [hotel?.nombre ?? "Hotel a confirmar", habitacion].filter(Boolean).join(" · "),
+        hotel?.direccion,
+      );
     }
-    if (asistencia) {
-      const y0 = doc.y;
+    if (conAsistencia) {
       const tope =
-        asistencia.tope_cobertura_monto && asistencia.tope_cobertura_moneda
+        asistencia?.tope_cobertura_monto && asistencia.tope_cobertura_moneda
           ? ` · Tope ${asistencia.tope_cobertura_moneda} ${Number(asistencia.tope_cobertura_monto).toLocaleString("es-AR")}`
           : "";
-      doc.rect(32, y0, pageWidth, 24).fillColor("#F4F5F7").fill();
-      doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text("ASISTENCIA AL VIAJERO INCLUIDA", 42, y0 + 6);
-      doc
-        .fillColor(INK)
-        .fontSize(9)
-        .font("Helvetica-Bold")
-        .text(`${asistencia.nombre}${tope}`, 42, y0 + 14, { width: pageWidth - 20, lineBreak: false });
-      doc.y = y0 + 24 + 8;
+      caja("ASISTENCIA AL VIAJERO INCLUIDA", asistencia ? `${asistencia.nombre}${tope}` : "Cobertura a confirmar");
+    }
+    if (conExcursion) {
+      caja("EXCURSIÓN INCLUIDA", servicio.excursion_observaciones?.trim() || "Detalle a confirmar");
     }
     if (coordinador || transporte) {
       const partes = [
         coordinador ? `Coordinador: ${coordinador.apellido}, ${coordinador.nombre}${coordinador.telefono ? " · " + coordinador.telefono : ""}` : null,
         transporte ? `Transporte: ${transporte.nombre}` : null,
       ].filter((x): x is string => !!x);
+      asegurar(22);
       doc
         .fillColor(INK_SOFT)
         .fontSize(7.5)
@@ -399,10 +426,13 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
       doc.moveDown(0.4);
     }
     if (obsData && obsData.length > 0) {
+      asegurar(40);
       doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text("OBSERVACIONES", 32, doc.y, { characterSpacing: 0.5 });
       doc.moveDown(0.2);
       obsData.forEach((o) => {
-        doc.fillColor(INK).fontSize(8.5).font("Helvetica-Bold").text(o.titulo, 32, doc.y);
+        doc.fontSize(8).font("Helvetica");
+        asegurar(doc.heightOfString(o.texto, { width: pageWidth }) + 16);
+        doc.fillColor(INK).fontSize(8.5).font("Helvetica-Bold").text(o.titulo, 32, doc.y, { width: pageWidth });
         doc.fillColor(INK_SOFT).fontSize(8).font("Helvetica").text(o.texto, 32, doc.y, { width: pageWidth });
         doc.moveDown(0.3);
       });
@@ -429,42 +459,31 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   doc.undash();
   doc.moveDown(0.5);
 
-  // QR + validación — x/width explícitos en cada .text() centrado: no
-  // confiar en dónde haya quedado el cursor de la llamada anterior (la
-  // misma causa del bug de alineación de más arriba).
-  //
-  // Salto de página manual: pdfkit pagina solo los .text() que no entran,
-  // pero NO las imágenes (.image()) — sin este chequeo, un voucher con
-  // varios pasajeros y adicionales podía dejar el QR cortado a la mitad al
-  // borde de la hoja, con el código y la leyenda huérfanos en una página
-  // aparte. Se reserva el alto real de todo el bloque antes de dibujarlo.
-  const qrSize = 96;
-  const altoBloqueQr = 12 + 6 + qrSize + 8 + 14 + 4 + 20;
-  if (doc.y + altoBloqueQr > doc.page.height - doc.page.margins.bottom) {
-    doc.addPage();
-  }
+  // QR + validación en horizontal (QR a la izquierda, código al lado): ocupa
+  // la mitad de alto que apilado, así el voucher típico entra en una hoja.
+  // pdfkit no pagina las imágenes solo, por eso se reserva el alto antes.
+  const qrSize = 84;
+  asegurar(qrSize);
+  const qrY = doc.y;
+  const textoX = 32 + qrSize + 14;
+  const textoAncho = pageWidth - qrSize - 14;
+  doc.image(qrBuffer, 32, qrY, { width: qrSize, height: qrSize });
   doc
     .fillColor(INK_FAINT)
     .fontSize(8)
     .font("Helvetica-Bold")
-    .text("VALIDACIÓN DE LA RESERVA", 32, doc.y, { width: pageWidth, align: "center", characterSpacing: 0.5 });
-  doc.moveDown(0.3);
-  const qrX = 32 + pageWidth / 2 - qrSize / 2;
-  doc.image(qrBuffer, qrX, doc.y, { width: qrSize, height: qrSize });
-  doc.y += qrSize + 8;
+    .text("VALIDACIÓN DE LA RESERVA", textoX, qrY + 17, { width: textoAncho, characterSpacing: 0.5 });
   doc
     .fillColor(INK)
-    .fontSize(10)
+    .fontSize(11)
     .font("Courier-Bold")
-    .text(reserva.codigo_validacion || "—", 32, doc.y, { width: pageWidth, align: "center" });
-  doc.moveDown(0.2);
+    .text(reserva.codigo_validacion || "—", textoX, qrY + 32, { width: textoAncho });
   doc
     .fillColor(INK_FAINT)
     .fontSize(7.5)
     .font("Helvetica")
-    .text("Al escanear se abre la página con los datos de la reserva, para validarla.", 32, doc.y, {
-      width: pageWidth,
-      align: "center",
+    .text("Al escanear se abre la página con los datos de la reserva, para validarla.", textoX, qrY + 49, {
+      width: textoAncho,
     });
 
   doc.end();
