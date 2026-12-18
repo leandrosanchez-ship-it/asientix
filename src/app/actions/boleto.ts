@@ -311,6 +311,11 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // el/los piso(s) donde el grupo realmente tiene butacas.
   const numerosSuperior = new Set(pasajeros.filter((p) => p.piso === "superior").map((p) => p.asiento));
   const numerosInferior = new Set(pasajeros.filter((p) => p.piso === "inferior").map((p) => p.asiento));
+  const emitido = new Date().toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  function dato(titulo: string, valor: string, x: number, y: number, align: "left" | "right") {
+    doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text(titulo, x, y, { width: 80, align });
+    doc.fillColor(INK).fontSize(10).font("Helvetica-Bold").text(valor, x, y + 12, { width: 80, align });
+  }
   const pisos = [
     { nombre: "PISO SUPERIOR", rows: layout.superiorRows, numeros: numerosSuperior },
     { nombre: "PISO INFERIOR", rows: layout.inferiorRows, numeros: numerosInferior },
@@ -334,38 +339,31 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
     const mapaY = doc.y;
     doc.fillColor(INK_FAINT).fontSize(6).font("Helvetica-Bold").text("FRENTE", 32, mapaY, { width: pageWidth, align: "center" });
 
-    const anchoColumna = pageWidth / pisos.length;
+    // Los planos van al centro; el precio y la fecha, en los costados vacíos.
+    const centros = pisos.length === 1 ? [0.5] : [0.37, 0.63];
+    const anchoNombre = pageWidth * 0.26;
     let abajo = mapaY + 9;
     pisos.forEach((p, i) => {
-      const m = drawFloorMiniMap(doc, p.rows, p.numeros, 32 + anchoColumna * i + anchoColumna / 2, mapaY + 9);
+      const centro = 32 + pageWidth * centros[i];
+      const m = drawFloorMiniMap(doc, p.rows, p.numeros, centro, mapaY + 9);
       const yNombre = mapaY + 9 + m.height + 1;
       doc
         .fillColor(INK_FAINT)
         .fontSize(6.5)
         .font("Helvetica-Bold")
-        .text(p.nombre, 32 + anchoColumna * i, yNombre, { width: anchoColumna, align: "center" });
+        .text(p.nombre, centro - anchoNombre / 2, yNombre, { width: anchoNombre, align: "center" });
       abajo = Math.max(abajo, yNombre + 9);
     });
-    doc.y = abajo + 3;
+    dato("PRECIO TOTAL", formatMonto(precioTotal, moneda), 32, mapaY + 24, "left");
+    dato("EMITIDO", emitido, 32 + pageWidth - 80, mapaY + 24, "right");
+    doc.y = abajo + 5;
+  } else {
+    asegurar(30);
+    const y = doc.y;
+    dato("PRECIO TOTAL", formatMonto(precioTotal, moneda), 32, y, "left");
+    dato("EMITIDO", emitido, 32 + pageWidth - 80, y, "right");
+    doc.y = y + 28;
   }
-
-  doc.moveDown(0.1);
-  // Misma lógica defensiva que las filas de pasajeros: cada línea usa una
-  // coordenada Y explícita relativa a `rowY`, en vez de encadenar .text()
-  // que dependan de dónde quedó el cursor de la llamada anterior — así no
-  // importa si "PRECIO TOTAL" y "EMITIDO" tienen distinto alto de línea.
-  const colWidth = pageWidth / 2;
-  asegurar(30);
-  const rowY = doc.y;
-  doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text("PRECIO TOTAL", 32, rowY);
-  doc.fillColor(INK).fontSize(10).font("Helvetica-Bold").text(formatMonto(precioTotal, moneda), 32, rowY + 12);
-  doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text("EMITIDO", 32 + colWidth, rowY);
-  doc.fillColor(INK).fontSize(10).font("Helvetica-Bold").text(
-    new Date().toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" }),
-    32 + colWidth,
-    rowY + 12,
-  );
-  doc.y = rowY + 26;
 
   // Adicionales. Manda lo que el servicio INCLUYE: aunque todavía no se haya
   // elegido el proveedor, el pasajero tiene que ver que lo tiene (y su
@@ -380,14 +378,14 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
     const altoPrincipal = doc.heightOfString(principal, { width: ancho });
     doc.fontSize(7.5).font("Helvetica");
     const altoDetalle = detalle ? doc.heightOfString(detalle, { width: ancho }) + 1 : 0;
-    const alto = 16 + altoPrincipal + altoDetalle + 5;
-    asegurar(alto + 6);
+    const alto = 15 + altoPrincipal + altoDetalle + 3;
+    asegurar(alto + 4);
     const y0 = doc.y;
     doc.rect(32, y0, pageWidth, alto).fillColor("#F4F5F7").fill();
     doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text(titulo, 42, y0 + 6);
     doc.fillColor(INK).fontSize(9).font("Helvetica-Bold").text(principal, 42, y0 + 15, { width: ancho });
     if (detalle) doc.fillColor(INK_SOFT).fontSize(7.5).font("Helvetica").text(detalle, 42, doc.y + 1, { width: ancho });
-    doc.y = y0 + alto + 6;
+    doc.y = y0 + alto + 4;
   }
 
   if (conHotel || conAsistencia || conExcursion || coordinador || transporte || (obsData && obsData.length > 0)) {
@@ -462,7 +460,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // QR + validación en horizontal (QR a la izquierda, código al lado): ocupa
   // la mitad de alto que apilado, así el voucher típico entra en una hoja.
   // pdfkit no pagina las imágenes solo, por eso se reserva el alto antes.
-  const qrSize = 84;
+  const qrSize = 78;
   asegurar(qrSize);
   const qrY = doc.y;
   const textoX = 32 + qrSize + 14;
@@ -472,17 +470,17 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
     .fillColor(INK_FAINT)
     .fontSize(8)
     .font("Helvetica-Bold")
-    .text("VALIDACIÓN DE LA RESERVA", textoX, qrY + 17, { width: textoAncho, characterSpacing: 0.5 });
+    .text("VALIDACIÓN DE LA RESERVA", textoX, qrY + 15, { width: textoAncho, characterSpacing: 0.5 });
   doc
     .fillColor(INK)
     .fontSize(11)
     .font("Courier-Bold")
-    .text(reserva.codigo_validacion || "—", textoX, qrY + 32, { width: textoAncho });
+    .text(reserva.codigo_validacion || "—", textoX, qrY + 29, { width: textoAncho });
   doc
     .fillColor(INK_FAINT)
     .fontSize(7.5)
     .font("Helvetica")
-    .text("Al escanear se abre la página con los datos de la reserva, para validarla.", textoX, qrY + 49, {
+    .text("Al escanear se abre la página con los datos de la reserva, para validarla.", textoX, qrY + 45, {
       width: textoAncho,
     });
 
