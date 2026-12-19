@@ -52,7 +52,10 @@ function drawFloorMiniMap(
   const mapWidth = Math.max(...widths);
 
   let curY = y;
+  const referencias: { texto: string; y: number }[] = [];
   rows.forEach((row, ri) => {
+    const nombres = row.flatMap((c) => (c.type === "amenity" && c.label ? [c.label] : []));
+    if (nombres.length > 0) referencias.push({ texto: nombres.join(" · "), y: curY });
     let curX = centerX - widths[ri] / 2;
     row.forEach((c) => {
       const w = cellWidth(c);
@@ -68,6 +71,16 @@ function drawFloorMiniMap(
       curX += w + gap;
     });
     curY += cell + gap;
+  });
+
+  // Escalera, café, puertas, TV: los casilleros son muy chicos para escribir
+  // adentro, así que el nombre va al costado derecho de su fila.
+  referencias.forEach((r) => {
+    doc
+      .fillColor(INK_SOFT)
+      .fontSize(5.5)
+      .font("Helvetica")
+      .text(r.texto, centerX + mapWidth / 2 + 4, r.y + (cell - 4.5) / 2, { lineBreak: false });
   });
 
   return { height: curY - y, width: mapWidth };
@@ -246,7 +259,7 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // compró cada pasajero — eso ahora se muestra por pasajero (Semi-Cama o
   // Cama según el piso real del asiento vendido), no acá arriba.
   doc.fillColor(INK_SOFT).fontSize(9).font("Helvetica").text(
-    `${fechaLarga(servicio.fecha)} · ${(servicio.hora ?? "").slice(0, 5)} hs${servicio.unidad ? " · " + servicio.unidad : ""}`,
+    `${fechaLarga(servicio.fecha)} · Salida ${(servicio.hora ?? "").slice(0, 5)} hs${servicio.unidad ? " · " + servicio.unidad : ""}`,
   );
   doc.moveDown(0.7);
 
@@ -274,15 +287,17 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
 
     const nombreWidth = p.esResponsable ? pageWidth - 34 - 92 : pageWidth - 34;
     doc.fillColor(INK).fontSize(10).font("Helvetica-Bold").text(p.nombre, 66, rowY0, { width: nombreWidth, lineBreak: false });
-    doc
-      .fillColor(INK_FAINT)
-      .fontSize(8)
-      .font("Helvetica")
-      .text(`DNI ${p.dni} · ${p.tipoAsiento}${p.embarque ? " · Embarque: " + p.embarque : ""}`, 66, rowY0 + 14, {
-        width: pageWidth - 34,
-        height: 10,
-        ellipsis: true,
-      });
+    const detalle = `DNI ${p.dni} · ${p.tipoAsiento}`;
+    doc.fillColor(INK_FAINT).fontSize(8).font("Helvetica").text(detalle, 66, rowY0 + 14, { lineBreak: false });
+    if (p.embarque) {
+      // Dónde y a qué hora sube va en negrita: es lo que el pasajero busca.
+      const x = 66 + doc.widthOfString(detalle) + 8;
+      doc
+        .fillColor(INK)
+        .fontSize(8)
+        .font("Helvetica-Bold")
+        .text(`Embarque: ${p.embarque}`, x, rowY0 + 14, { width: 32 + pageWidth - x, height: 10, ellipsis: true });
+    }
 
     if (p.esResponsable) {
       doc

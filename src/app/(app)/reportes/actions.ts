@@ -40,7 +40,7 @@ const COLUMN_WIDTHS: Record<string, number> = {
   dni: 0.12,
   asiento: 0.08,
   emergencia: 0.2,
-  embarque: 0.13,
+  embarque: 0.22,
   fechaNacimiento: 0.13,
   edad: 0.07,
   habitacion: 0.12,

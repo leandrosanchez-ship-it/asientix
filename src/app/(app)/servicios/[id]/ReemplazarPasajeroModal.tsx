@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { buscarClientePorDni, type ClienteEditable } from "../../clientes/actions";
 import { emptyPasajeroForm, type PasajeroForm } from "./ReservationWizard";
+import { EmbarqueFields } from "@/components/EmbarqueFields";
 
 const PARENTESCOS = ["Padre/Madre", "Hermano/a", "Cónyuge", "Hijo/a", "Amigo/a", "Otro"];
 
@@ -37,16 +38,18 @@ export function ReemplazarPasajeroModal({
   numero,
   accent,
   isPending,
+  embarqueActual,
   onCancel,
   onConfirmar,
 }: {
   numero: number;
   accent: string;
   isPending: boolean;
+  embarqueActual: string;
   onCancel: () => void;
   onConfirmar: (form: PasajeroForm) => void;
 }) {
-  const [form, setForm] = useState<PasajeroForm>(emptyPasajeroForm());
+  const [form, setForm] = useState<PasajeroForm>({ ...emptyPasajeroForm(), embarque: embarqueActual });
   const [buscandoDni, setBuscandoDni] = useState(false);
   const [dniEncontrado, setDniEncontrado] = useState<string | null>(null);
 
@@ -142,7 +145,9 @@ export function ReemplazarPasajeroModal({
           <Field label="Teléfono" value={form.telefono} onChange={(v) => setField("telefono", v)} placeholder="351 555-0000" />
           <Field label="Email" value={form.email} onChange={(v) => setField("email", v)} placeholder="nombre@mail.com" />
           <Field label="Localidad" value={form.localidad} onChange={(v) => setField("localidad", v)} placeholder="Villa Carlos Paz, Córdoba" />
-          <Field label="Embarque" value={form.embarque} onChange={(v) => setField("embarque", v)} placeholder="Ej. Cosquín" />
+          <div className="col-span-2">
+            <EmbarqueFields value={form.embarque} onChange={(v) => setField("embarque", v)} />
+          </div>
         </div>
 
         <div className="mb-2.5 mt-[18px] text-[11px] font-bold uppercase tracking-wide" style={{ color: accent }}>

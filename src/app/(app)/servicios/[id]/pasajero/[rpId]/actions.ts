@@ -68,7 +68,7 @@ export async function reprogramarPasajero(input: {
 
   const { data: rp } = await supabase
     .from("reserva_pasajeros")
-    .select("reserva_id, asiento_id, cliente_id, precio, es_responsable")
+    .select("reserva_id, asiento_id, cliente_id, precio, es_responsable, embarque")
     .eq("id", input.reservaPasajeroId)
     .single();
   if (!rp) throw new Error("No se encontró la reserva de este pasajero");
@@ -123,6 +123,7 @@ export async function reprogramarPasajero(input: {
     cliente_id: rp.cliente_id,
     es_responsable: true,
     precio: rp.precio,
+    embarque: rp.embarque,
     estado: "activo",
   });
   if (nuevoRpError) throw new Error(nuevoRpError.message);

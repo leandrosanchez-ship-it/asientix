@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser, tienePermiso } from "@/lib/current-user";
 import { limpiarDni, formatTelefonoWhatsapp, capitalizarPalabras } from "@/lib/format";
+import { formatLugar } from "@/lib/embarque";
 import type { PasajeroForm } from "./ReservationWizard";
 import type { CobroInicial, RegimenComida, TipoHabitacion } from "@/lib/types";
 
@@ -101,7 +102,7 @@ export async function crearReservaGrupal(input: CrearReservaGrupalInput) {
         cliente_id: clienteId,
         es_responsable: idx === input.responsableIdx,
         precio: input.precioPasaje,
-        embarque: capitalizarPalabras(f.embarque),
+        embarque: formatLugar(f.embarque),
       })
       .select("id")
       .single();
@@ -294,7 +295,7 @@ export async function reemplazarPasajero(input: ReemplazarPasajeroInput) {
 
   const { error: rpError } = await supabase
     .from("reserva_pasajeros")
-    .update({ cliente_id: clienteId, embarque: capitalizarPalabras(f.embarque) })
+    .update({ cliente_id: clienteId, embarque: formatLugar(f.embarque) })
     .eq("id", input.reservaPasajeroId);
   if (rpError) throw new Error(rpError.message);
 
@@ -309,4 +310,16 @@ export async function reemplazarPasajero(input: ReemplazarPasajeroInput) {
 
   revalidatePath(`/servicios/${input.servicioId}`);
   return { clienteId };
+}
+
+/** Cambia dónde y a qué hora sube un pasajero ya vendido, sin tocar nada más. */
+export async function cambiarEmbarque(input: { servicioId: string; reservaPasajeroId: string; embarque: string }) {
+  const usuario = await getCurrentUser();
+  if (!usuario || !usuario.agenciaId || !tienePermiso(usuario, "salidas")) throw new Error("No autorizado");
+  const supabase = await createClient();
+  const embarque = formatLugar(input.embarque);
+  const { error } = await supabase.from("reserva_pasajeros").update({ embarque }).eq("id", input.reservaPasajeroId);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/servicios/${input.servicioId}`);
+  return { embarque };
 }

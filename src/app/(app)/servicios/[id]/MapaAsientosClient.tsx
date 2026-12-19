@@ -16,6 +16,8 @@ import type {
   TipoHabitacion,
 } from "@/lib/types";
 import { layoutDeServicio } from "@/lib/seat-layout";
+import { formatLugar } from "@/lib/embarque";
+import { cambiarEmbarque } from "./actions";
 import { SeatMap, type SeatVM } from "./SeatMap";
 import { ReservationWizard, type PasajeroForm } from "./ReservationWizard";
 import { SeatDetailModal, habitacionLabel, type GrupoInfo } from "./SeatDetailModal";
@@ -112,6 +114,15 @@ export function MapaAsientosClient({
       .reduce((sum, p) => sum + p.monto, 0);
   }
 
+  function onCambiarEmbarque(reservaPasajeroId: string, texto: string) {
+    cambiarEmbarque({ servicioId: servicio.id, reservaPasajeroId, embarque: texto })
+      .then(({ embarque }) => {
+        setReservaPasajeros((prev) => prev.map((x) => (x.id === reservaPasajeroId ? { ...x, embarque } : x)));
+        setToast("✓ Embarque actualizado");
+      })
+      .catch((e) => setToast(`✕ No se pudo cambiar el embarque: ${e instanceof Error ? e.message : "error"}`));
+  }
+
   const layout = useMemo(() => layoutDeServicio(servicio.tipoCoche, asientos, servicio.esquema), [servicio.tipoCoche, asientos, servicio.esquema]);
   const superiorLibres = layout.superiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
   const inferiorLibres = layout.inferiorIds.filter((n) => seatsByNumero.get(n)?.asiento.estado === "libre").length;
@@ -202,7 +213,7 @@ export function MapaAsientosClient({
         clienteId,
         esResponsable: idx === responsableIdx,
         precio: precioPasajeUsado,
-        embarque: capitalizarPalabras(form.embarque),
+        embarque: formatLugar(form.embarque),
       });
 
       if (cobro.montoAbonado > 0) {
@@ -414,7 +425,7 @@ export function MapaAsientosClient({
             : [...prev, { id: clienteId, ...datosCliente }];
         });
         setReservaPasajeros((prev) =>
-          prev.map((x) => (x.id === rp.id ? { ...x, clienteId, embarque: capitalizarPalabras(form.embarque) } : x)),
+          prev.map((x) => (x.id === rp.id ? { ...x, clienteId, embarque: formatLugar(form.embarque) } : x)),
         );
         setToast(`✓ Se reemplazó el pasajero del asiento ${reemplazandoNumero}`);
         setReemplazandoNumero(null);
@@ -531,6 +542,8 @@ export function MapaAsientosClient({
           saldo={datosGrupo(modalNumero!).saldo}
           precioTotal={datosGrupo(modalNumero!).total}
           moneda={servicio.moneda}
+          embarque={modalRP.embarque}
+          onCambiarEmbarque={(texto) => onCambiarEmbarque(modalRP.id, texto)}
           grupo={grupoDe(modalNumero!)}
           accent={ACCENT}
           servicioId={servicio.id}
@@ -549,6 +562,7 @@ export function MapaAsientosClient({
           numero={reemplazandoNumero}
           accent={ACCENT}
           isPending={guardandoReemplazo}
+          embarqueActual={rpByAsientoId.get(seatsByNumero.get(reemplazandoNumero)?.asiento.id ?? "")?.embarque ?? ""}
           onCancel={() => setReemplazandoNumero(null)}
           onConfirmar={onConfirmarReemplazo}
         />

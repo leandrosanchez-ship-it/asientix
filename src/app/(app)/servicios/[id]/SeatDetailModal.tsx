@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { EmbarqueFields } from "@/components/EmbarqueFields";
 import type { Cliente, Moneda } from "@/lib/types";
 import { formatMonto } from "@/lib/format";
 export { habitacionLabel } from "@/lib/habitacion";
@@ -18,6 +20,8 @@ export function SeatDetailModal({
   saldo,
   precioTotal,
   moneda,
+  embarque,
+  onCambiarEmbarque,
   grupo,
   accent,
   servicioId,
@@ -34,6 +38,8 @@ export function SeatDetailModal({
   saldo: number;
   precioTotal: number;
   moneda: Moneda;
+  embarque: string;
+  onCambiarEmbarque: (embarque: string) => void;
   grupo: GrupoInfo | null;
   accent: string;
   servicioId: string;
@@ -46,6 +52,7 @@ export function SeatDetailModal({
   onReemplazarPasajero: () => void;
 }) {
   const pagado = saldo <= 0;
+  const [nuevoEmbarque, setNuevoEmbarque] = useState(embarque);
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-0 py-12">
@@ -142,6 +149,21 @@ export function SeatDetailModal({
           <ReadField label="DNI" value={cliente.dni} />
           <ReadField label="Teléfono" value={cliente.telefono} />
         </div>
+
+        <div className="mb-2.5 mt-[18px] text-[11px] font-bold uppercase tracking-wide" style={{ color: accent }}>
+          Embarque
+        </div>
+        <EmbarqueFields key={reservaPasajeroId} value={embarque} onChange={setNuevoEmbarque} />
+        {nuevoEmbarque.trim() !== embarque.trim() && (
+          <button
+            type="button"
+            onClick={() => onCambiarEmbarque(nuevoEmbarque)}
+            style={{ background: accent }}
+            className="mt-2 rounded-lg px-3.5 py-2 text-xs font-bold text-white"
+          >
+            Guardar embarque
+          </button>
+        )}
 
         {(cliente.emerNombre || cliente.emerParentesco) && (
           <>

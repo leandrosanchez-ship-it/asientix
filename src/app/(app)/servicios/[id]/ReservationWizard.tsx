@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { CobroInicial, MedioPago, Moneda, RegimenComida, TipoHabitacion } from "@/lib/types";
 import { parseArsMoney, capitalizarPalabras } from "@/lib/format";
 import { HABITACIONES } from "@/lib/habitacion";
+import { EmbarqueFields } from "@/components/EmbarqueFields";
 import { REGIMENES } from "@/lib/regimen";
 import { buscarClientePorDni, type ClienteEditable } from "../../clientes/actions";
 
@@ -278,7 +279,9 @@ export function ReservationWizard({
               <Field label="Teléfono" value={form.telefono} onChange={(v) => setField("telefono", v)} placeholder="351 555-0000" />
               <Field label="Email" value={form.email} onChange={(v) => setField("email", v)} placeholder="nombre@mail.com" />
               <Field label="Localidad" value={form.localidad} onChange={(v) => setField("localidad", v)} placeholder="Villa Carlos Paz, Córdoba" />
-              <Field label="Embarque" value={form.embarque} onChange={(v) => setField("embarque", v)} placeholder="Ej. Cosquín" />
+              <div className="col-span-2">
+                <EmbarqueFields key={index} value={form.embarque} onChange={(v) => setField("embarque", v)} />
+              </div>
             </div>
 
             <div className="mb-2.5 mt-[18px] text-[11px] font-bold uppercase tracking-wide text-[#2563EB]">

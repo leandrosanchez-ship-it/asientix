@@ -124,7 +124,7 @@ export default async function VerificarPage({ params }: PageProps<"/verificar/[c
         {servicio.origen} → {servicio.destino}
       </h1>
       <p className="mt-0.5 text-sm text-ink-soft">
-        {fechaLarga(servicio.fecha)} · {(servicio.hora ?? "").slice(0, 5)} hs
+        {fechaLarga(servicio.fecha)} · Salida {(servicio.hora ?? "").slice(0, 5)} hs
         {servicio.unidad ? ` · ${servicio.unidad}` : ""}
       </p>
       <p className="mt-0.5 text-xs text-ink-faint">{agencia?.nombre ?? "Asientix"}</p>
