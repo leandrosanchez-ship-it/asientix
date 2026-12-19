@@ -27,18 +27,17 @@ function fechaLarga(iso: string) {
 // con el número de butaca y el nombre de la escalera, el café o las puertas
 // adentro. Sale de seat-layout.ts, la misma fuente que el mapa interactivo; las
 // butacas del grupo van en color.
-const ANCHO_BUTACA = 25;
+// El plano se estira hasta llenar la hoja: el alto de las filas sale del lugar
+// que dejan los pasajeros y las observaciones, y el ancho acompaña. Por debajo
+// del mínimo no se lee y conviene pasar de hoja.
 const SEPARACION = 2.5;
 const PASILLO = 10;
-const ANCHO_PLANO = 4 * ANCHO_BUTACA + PASILLO + 4 * SEPARACION;
-
-// El alto de las filas se ajusta al lugar que queda en la hoja (así un grupo
-// de 4 o 5 no manda el plano a otra página); por debajo del mínimo no se lee y
-// conviene pasar de hoja.
-const ALTO_BUTACA_MAX = 15;
+const ALTO_BUTACA_MAX = 46;
 const ALTO_BUTACA_MIN = 8.5;
 const EXTRA_PLANO = 45; // título del piso, lados y las barras de frente y fondo
 const altoButaca = (filas: number, disponible: number) => Math.min(ALTO_BUTACA_MAX, (disponible - EXTRA_PLANO) / filas - 2);
+const anchoButaca = (alto: number) => Math.min(34, Math.max(27, alto));
+const anchoPlano = (butaca: number) => 4 * butaca + PASILLO + 4 * SEPARACION;
 
 function dibujarPlano(
   doc: PDFKit.PDFDocument,
@@ -48,21 +47,23 @@ function dibujarPlano(
   y: number,
   nombrePiso: string,
   alto: number,
+  butaca: number,
 ) {
-  const letra = Math.min(8.5, alto * 0.62);
+  const letra = Math.min(10, alto * 0.62);
+  const total = anchoPlano(butaca);
 
   function centrado(texto: string, cx: number, cy: number, size: number, color: string) {
     doc.font("Helvetica-Bold").fontSize(size).fillColor(color);
     doc.text(texto, cx - doc.widthOfString(texto) / 2, cy - size * 0.38, { lineBreak: false });
   }
   function barra(texto: string, barraY: number) {
-    doc.roundedRect(x, barraY, ANCHO_PLANO, 10, 2.5).fillColor(ACCENT).fill();
-    centrado(texto, x + ANCHO_PLANO / 2, barraY + 5, 6.5, "#FFFFFF");
+    doc.roundedRect(x, barraY, total, 10, 2.5).fillColor(ACCENT).fill();
+    centrado(texto, x + total / 2, barraY + 5, 6.5, "#FFFFFF");
   }
 
-  centrado(nombrePiso, x + ANCHO_PLANO / 2, y + 4, 8, INK);
-  centrado("CALLE", x + ANCHO_BUTACA + SEPARACION / 2, y + 15, 6.5, "#B4592A");
-  centrado("VEREDA", x + ANCHO_PLANO - ANCHO_BUTACA - SEPARACION / 2, y + 15, 6.5, "#B4592A");
+  centrado(nombrePiso, x + total / 2, y + 4, 8, INK);
+  centrado("CALLE", x + butaca + SEPARACION / 2, y + 15, 6.5, "#B4592A");
+  centrado("VEREDA", x + total - butaca - SEPARACION / 2, y + 15, 6.5, "#B4592A");
   barra("FRENTE", y + 20);
 
   let curY = y + 33;
@@ -73,7 +74,7 @@ function dibujarPlano(
         curX += PASILLO + SEPARACION;
         return;
       }
-      const ancho = c.wide ? ANCHO_BUTACA * 2 + SEPARACION : ANCHO_BUTACA;
+      const ancho = c.wide ? butaca * 2 + SEPARACION : butaca;
       const cx = curX + ancho / 2;
       const cy = curY + alto / 2;
       if (c.type === "seat") {
@@ -287,7 +288,10 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
   // o un nombre largo.
   doc.fillColor(INK_FAINT).fontSize(8).font("Helvetica-Bold").text(`PASAJEROS (${pasajeros.length})`, { characterSpacing: 0.5 });
   doc.moveDown(0.3);
-  const rowH = 42;
+  // Con 4 o más pasajeros el embarque va al lado del DNI, así sigue entrando
+  // todo en una hoja.
+  const compacto = pasajeros.length >= 4;
+  const rowH = compacto ? 30 : 42;
   pasajeros.forEach((p) => {
     asegurar(rowH + 4);
     const rowY0 = doc.y;
@@ -300,14 +304,16 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
 
     const nombreWidth = p.esResponsable ? pageWidth - 38 - 92 : pageWidth - 38;
     doc.fillColor(INK).fontSize(11).font("Helvetica-Bold").text(p.nombre, 68, rowY0, { width: nombreWidth, lineBreak: false });
-    doc.fillColor(INK_SOFT).fontSize(8.5).font("Helvetica").text(`DNI ${p.dni} · ${p.tipoAsiento}`, 68, rowY0 + 14, { lineBreak: false });
+    const detalle = `DNI ${p.dni} · ${p.tipoAsiento}`;
+    doc.fillColor(INK_SOFT).fontSize(8.5).font("Helvetica").text(detalle, 68, rowY0 + 14, { lineBreak: false });
     if (p.embarque) {
       // Dónde y a qué hora sube: es lo que el pasajero busca.
+      const x = compacto ? 68 + doc.widthOfString(detalle) + 8 : 68;
       doc
         .fillColor(INK)
-        .fontSize(10)
+        .fontSize(compacto ? 8.5 : 10)
         .font("Helvetica-Bold")
-        .text(`Embarque: ${p.embarque}`, 68, rowY0 + 26, { width: pageWidth - 38, height: 12, ellipsis: true });
+        .text(`Embarque: ${p.embarque}`, x, rowY0 + (compacto ? 14 : 26), { width: 32 + pageWidth - x, height: 12, ellipsis: true });
     }
 
     if (p.esResponsable) {
@@ -341,162 +347,179 @@ export async function generarBoletoPdf(input: { reservaPasajeroId: string }) {
     { nombre: "PISO SUPERIOR", rows: layout.superiorRows, numeros: numerosSuperior },
     { nombre: "PISO INFERIOR", rows: layout.inferiorRows, numeros: numerosInferior },
   ].filter((p) => p.numeros.size > 0);
-  // Columna derecha al lado del plano; sin plano, el contenido va a todo el ancho.
-  let colX = 32;
-  let colW = pageWidth;
-  let finPlano = 0;
-  if (pisos.length > 0) {
-    const filas = pisos[0].rows.length;
-    let alto = altoButaca(filas, limite() - doc.y - 4);
-    if (alto < ALTO_BUTACA_MIN) {
-      asegurar(limite()); // no entra legible: pasa a otra hoja
-      alto = altoButaca(filas, limite() - doc.y - 4);
-    }
-    const y0 = doc.y + 4;
-    finPlano = dibujarPlano(doc, pisos[0].rows, pisos[0].numeros, 32, y0, pisos[0].nombre, alto);
-    colX = 32 + ANCHO_PLANO + 14;
-    colW = pageWidth - ANCHO_PLANO - 14;
-    doc.y = y0;
-    if (pisos[1]) {
-      doc.y = dibujarPlano(doc, pisos[1].rows, pisos[1].numeros, colX + (colW - ANCHO_PLANO) / 2, y0, pisos[1].nombre, alto) + 8;
-    }
-  }
-  // Vuelve a todo el ancho, debajo de lo más largo de las dos columnas.
-  function cerrarColumnas() {
-    if (colX === 32) return;
-    doc.y = Math.max(doc.y, finPlano) + 6;
-    colX = 32;
-    colW = pageWidth;
-  }
-
   // Adicionales. Manda lo que el servicio INCLUYE: aunque todavía no se haya
   // elegido el proveedor, el pasajero tiene que ver que lo tiene (y su
-  // habitación y régimen), con el nombre "a confirmar".
-  const conHotel = !!(servicio.incluye_hotel || hotel);
-  const conAsistencia = !!(servicio.incluye_asistencia || asistencia);
-  const conExcursion = !!servicio.incluye_excursion;
+  // habitación y régimen), con el nombre "a confirmar". Nunca van datos de
+  // contacto del hotel ni de la asistencia: son proveedores de la agencia.
+  type Caja = { titulo: string; principal: string; detalle?: string | null };
+  const cajas: Caja[] = [];
+  if (servicio.incluye_hotel || hotel) {
+    const habitacion = [habitacionLabel ? "Habitación " + habitacionLabel : null, regimen].filter(Boolean).join(" · ");
+    cajas.push({
+      titulo: "HOTEL INCLUIDO",
+      principal: [hotel?.nombre ?? "Hotel a confirmar", habitacion].filter(Boolean).join(" · "),
+      detalle: hotel?.direccion,
+    });
+  }
+  if (servicio.incluye_asistencia || asistencia) {
+    const tope =
+      asistencia?.tope_cobertura_monto && asistencia.tope_cobertura_moneda
+        ? ` · Tope ${asistencia.tope_cobertura_moneda} ${Number(asistencia.tope_cobertura_monto).toLocaleString("es-AR")}`
+        : "";
+    cajas.push({ titulo: "ASISTENCIA AL VIAJERO INCLUIDA", principal: asistencia ? `${asistencia.nombre}${tope}` : "Cobertura a confirmar" });
+  }
+  if (servicio.incluye_excursion) {
+    cajas.push({ titulo: "EXCURSIÓN INCLUIDA", principal: servicio.excursion_observaciones?.trim() || "Detalle a confirmar" });
+  }
+  const contactos = [
+    coordinador ? `Coordinador: ${coordinador.apellido}, ${coordinador.nombre}${coordinador.telefono ? " · " + coordinador.telefono : ""}` : null,
+    transporte ? `Transporte: ${transporte.nombre}` : null,
+  ]
+    .filter((x): x is string => !!x)
+    .join("\n");
+  const observaciones = obsData ?? [];
+  const pie =
+    contactos || (cajas.length === 0 && observaciones.length === 0 ? "Este servicio no incluye adicionales — solo el pasaje." : "");
 
-  function caja(titulo: string, principal: string, detalle?: string | null) {
-    let ancho = colW - 16;
+  function altoCaja(c: Caja, w: number) {
     doc.fontSize(9).font("Helvetica-Bold");
-    const altoPrincipal = doc.heightOfString(principal, { width: ancho });
+    const altoPrincipal = doc.heightOfString(c.principal, { width: w - 16 });
     doc.fontSize(7.5).font("Helvetica");
-    const altoDetalle = detalle ? doc.heightOfString(detalle, { width: ancho }) + 1 : 0;
-    const alto = 15 + altoPrincipal + altoDetalle + 3;
-    if (doc.y + alto > limite()) {
-      cerrarColumnas();
-      ancho = colW - 16;
-    }
-    asegurar(alto + 4);
-    const y0 = doc.y;
-    doc.rect(colX, y0, colW, alto).fillColor("#F4F5F7").fill();
-    doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text(titulo, colX + 8, y0 + 6, { width: ancho });
-    doc.fillColor(INK).fontSize(9).font("Helvetica-Bold").text(principal, colX + 8, y0 + 15, { width: ancho });
-    if (detalle) doc.fillColor(INK_SOFT).fontSize(7.5).font("Helvetica").text(detalle, colX + 8, doc.y + 1, { width: ancho });
-    doc.y = y0 + alto + 4;
+    const altoDetalle = c.detalle ? doc.heightOfString(c.detalle, { width: w - 16 }) + 1 : 0;
+    return 18 + altoPrincipal + altoDetalle;
+  }
+  function dibujarCaja(c: Caja, x: number, y: number, w: number) {
+    const alto = altoCaja(c, w);
+    doc.rect(x, y, w, alto).fillColor("#F4F5F7").fill();
+    doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text(c.titulo, x + 8, y + 6, { width: w - 16 });
+    doc.fillColor(INK).fontSize(9).font("Helvetica-Bold").text(c.principal, x + 8, y + 15, { width: w - 16 });
+    if (c.detalle) doc.fillColor(INK_SOFT).fontSize(7.5).font("Helvetica").text(c.detalle, x + 8, doc.y + 1, { width: w - 16 });
+    return alto;
+  }
+  function altoPie(w: number) {
+    if (!pie) return 0;
+    doc.fontSize(8).font("Helvetica");
+    return doc.heightOfString(pie, { width: w }) + 6;
+  }
+  function dibujarPie(x: number, y: number, w: number) {
+    doc.fillColor(INK_SOFT).fontSize(8).font("Helvetica").text(pie, x, y + 2, { width: w });
+  }
+  function altoObservaciones() {
+    if (observaciones.length === 0) return 0;
+    let alto = 24;
+    observaciones.forEach((o) => {
+      doc.fontSize(8.5).font("Helvetica-Bold");
+      alto += doc.heightOfString(o.titulo, { width: pageWidth });
+      doc.fontSize(8).font("Helvetica");
+      alto += doc.heightOfString(o.texto, { width: pageWidth }) + 4;
+    });
+    return alto;
   }
 
-  // QR + validación en horizontal (QR a la izquierda, código al lado).
-  // pdfkit no pagina las imágenes solo, por eso se reserva el alto antes.
-  const qrSize = 78;
+  // QR + código, en un recuadro que ocupa el alto que le den: apilado y grande
+  // si hay lugar, o el QR a un costado si es bajo. pdfkit no pagina las
+  // imágenes solo, por eso quien llama ya reservó el alto.
+  const ALTO_MINIMO_QR = 90;
   let qrDibujado = false;
-  function dibujarQr() {
-    asegurar(qrSize);
-    const qrY = doc.y;
-    const textoX = colX + qrSize + 12;
-    const textoAncho = colW - qrSize - 12;
-    doc.image(qrBuffer, colX, qrY, { width: qrSize, height: qrSize });
-    doc.fillColor(INK_FAINT).fontSize(7.5).font("Helvetica-Bold").text("VALIDACIÓN DE LA RESERVA", textoX, qrY + 8, { width: textoAncho });
-    doc.fillColor(INK).fontSize(10).font("Courier-Bold").text(reserva!.codigo_validacion || "—", textoX, doc.y + 4, { width: textoAncho });
-    doc
-      .fillColor(INK_FAINT)
-      .fontSize(7.5)
-      .font("Helvetica")
-      .text("Al escanear se abre la página con los datos de la reserva, para validarla.", textoX, doc.y + 4, { width: textoAncho });
-    doc.y = qrY + qrSize + 4;
+  function dibujarQr(x: number, y: number, w: number, h: number) {
+    const codigo = reserva!.codigo_validacion || "—";
+    const nota = "Al escanear se abre la página con los datos de la reserva, para validarla.";
+    doc.roundedRect(x, y, w, h, 4).lineWidth(0.8).strokeColor("#DDE1E6").stroke();
+    if (h >= 170) {
+      const lado = Math.min(w - 30, h - 76, 165);
+      const arriba = y + (h - (lado + 62)) / 2;
+      const opciones = { width: w - 16, align: "center" as const };
+      doc.fillColor(INK_FAINT).fontSize(7.5).font("Helvetica-Bold").text("VALIDACIÓN DE LA RESERVA", x + 8, arriba, opciones);
+      doc.image(qrBuffer, x + (w - lado) / 2, arriba + 13, { width: lado, height: lado });
+      doc.fillColor(INK).fontSize(11).font("Courier-Bold").text(codigo, x + 8, arriba + lado + 19, opciones);
+      doc.fillColor(INK_FAINT).fontSize(7.5).font("Helvetica").text(nota, x + 8, arriba + lado + 35, opciones);
+    } else {
+      const lado = Math.min(h - 12, 100);
+      const textoX = x + lado + 16;
+      const textoAncho = w - lado - 24;
+      const arriba = y + (h - 62) / 2;
+      doc.image(qrBuffer, x + 6, y + (h - lado) / 2, { width: lado, height: lado });
+      doc.fillColor(INK_FAINT).fontSize(7.5).font("Helvetica-Bold").text("VALIDACIÓN DE LA RESERVA", textoX, arriba, { width: textoAncho });
+      // Courier mide 0,6 del cuerpo por letra: el código entra en un renglón.
+      doc.fillColor(INK).fontSize(Math.min(10, textoAncho / (codigo.length * 0.6))).font("Courier-Bold").text(codigo, textoX, doc.y + 4, { width: textoAncho });
+      doc.fillColor(INK_FAINT).fontSize(7.5).font("Helvetica").text(nota, textoX, doc.y + 4, { width: textoAncho });
+    }
     qrDibujado = true;
   }
-  function qrAlLadoDelPlano() {
-    if (colX === 32 || doc.y + qrSize + 8 > limite()) return;
-    doc.y += 4;
-    dibujarQr();
+
+  // Lo que no entre al lado del plano sigue debajo, a todo el ancho.
+  let pendientes = cajas;
+  let piePendiente = !!pie;
+
+  if (pisos.length > 0) {
+    const filas = pisos[0].rows.length;
+    const obs = altoObservaciones();
+    const calcularAlto = () => {
+      const conObservaciones = altoButaca(filas, limite() - doc.y - 4 - obs);
+      return conObservaciones >= ALTO_BUTACA_MIN ? conObservaciones : altoButaca(filas, limite() - doc.y - 4);
+    };
+    let alto = calcularAlto();
+    if (alto < ALTO_BUTACA_MIN) {
+      asegurar(limite()); // no entra legible: pasa a otra hoja
+      alto = calcularAlto();
+    }
+    const butaca = anchoButaca(alto);
+    const y0 = doc.y + 4;
+    const finPlano = dibujarPlano(doc, pisos[0].rows, pisos[0].numeros, 32, y0, pisos[0].nombre, alto, butaca);
+
+    const colX = 32 + anchoPlano(butaca) + 14;
+    const colW = 32 + pageWidth - colX;
+    let y = y0;
+    if (pisos[1]) {
+      // El segundo piso se achica lo necesario para dejar lugar a lo demás.
+      const resto = cajas.reduce((s, c) => s + altoCaja(c, colW) + 4, 0) + altoPie(colW) + ALTO_MINIMO_QR;
+      const alto2 = Math.max(10, Math.min(alto, altoButaca(pisos[1].rows.length, finPlano - y0 - resto - 8)));
+      y = dibujarPlano(doc, pisos[1].rows, pisos[1].numeros, colX + (colW - anchoPlano(butaca)) / 2, y0, pisos[1].nombre, alto2, butaca) + 8;
+    }
+    pendientes = [];
+    for (const c of cajas) {
+      if (pendientes.length === 0 && y + altoCaja(c, colW) <= finPlano) y += dibujarCaja(c, colX, y, colW) + 4;
+      else pendientes.push(c);
+    }
+    if (pie && pendientes.length === 0 && y + altoPie(colW) <= finPlano) {
+      dibujarPie(colX, y, colW);
+      y += altoPie(colW);
+      piePendiente = false;
+    }
+    // El QR estira la columna hasta el pie del plano: las dos terminan parejas.
+    if (pendientes.length === 0 && !piePendiente && finPlano - y - 2 >= ALTO_MINIMO_QR) {
+      dibujarQr(colX, y + 2, colW, finPlano - y - 2);
+    }
+    doc.y = finPlano + 8;
   }
 
-  if (conHotel || conAsistencia || conExcursion || coordinador || transporte || (obsData && obsData.length > 0)) {
-    // Nunca se muestran datos de contacto del hotel/asistencia acá — son
-    // proveedores de la agencia, no del pasajero; solo interesa el nombre
-    // (y, si aplica, el tipo de habitación/régimen/tope de cobertura).
-    if (conHotel) {
-      const habitacion = [habitacionLabel ? "Habitación " + habitacionLabel : null, regimen].filter(Boolean).join(" · ");
-      caja(
-        "HOTEL INCLUIDO",
-        [hotel?.nombre ?? "Hotel a confirmar", habitacion].filter(Boolean).join(" · "),
-        hotel?.direccion,
-      );
-    }
-    if (conAsistencia) {
-      const tope =
-        asistencia?.tope_cobertura_monto && asistencia.tope_cobertura_moneda
-          ? ` · Tope ${asistencia.tope_cobertura_moneda} ${Number(asistencia.tope_cobertura_monto).toLocaleString("es-AR")}`
-          : "";
-      caja("ASISTENCIA AL VIAJERO INCLUIDA", asistencia ? `${asistencia.nombre}${tope}` : "Cobertura a confirmar");
-    }
-    if (conExcursion) {
-      caja("EXCURSIÓN INCLUIDA", servicio.excursion_observaciones?.trim() || "Detalle a confirmar");
-    }
-    if (coordinador || transporte) {
-      const partes = [
-        coordinador ? `Coordinador: ${coordinador.apellido}, ${coordinador.nombre}${coordinador.telefono ? " · " + coordinador.telefono : ""}` : null,
-        transporte ? `Transporte: ${transporte.nombre}` : null,
-      ].filter((x): x is string => !!x);
-      asegurar(22);
-      doc
-        .fillColor(INK_SOFT)
-        .fontSize(8)
-        .font("Helvetica")
-        .text(partes.join("\n"), colX, doc.y + 2, { width: colW });
-      doc.moveDown(0.4);
-    }
-    qrAlLadoDelPlano();
-    cerrarColumnas();
-    if (obsData && obsData.length > 0) {
-      asegurar(40);
-      doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text("OBSERVACIONES", 32, doc.y, { characterSpacing: 0.5 });
-      doc.moveDown(0.2);
-      obsData.forEach((o) => {
-        doc.fontSize(8).font("Helvetica");
-        asegurar(doc.heightOfString(o.texto, { width: pageWidth }) + 16);
-        doc.fillColor(INK).fontSize(8.5).font("Helvetica-Bold").text(o.titulo, 32, doc.y, { width: pageWidth });
-        doc.fillColor(INK_SOFT).fontSize(8).font("Helvetica").text(o.texto, 32, doc.y, { width: pageWidth });
-        doc.moveDown(0.3);
-      });
-    }
-  } else {
-    // x/width explícitos: sin esto, pdfkit centra el texto a partir de
-    // donde haya quedado el cursor tras la fila PRECIO TOTAL/EMITIDO de
-    // arriba (32 + colWidth), no desde el margen — por eso se veía
-    // corrido hacia la derecha en vez de centrado en toda la página.
-    doc
-      .fillColor(INK_FAINT)
-      .fontSize(8)
-      .font("Helvetica-Oblique")
-      .text("Este servicio no incluye adicionales — solo el pasaje.", colX, doc.y + 4, { width: colW, align: "center" });
-    doc.moveDown(0.8);
-    qrAlLadoDelPlano();
+  pendientes.forEach((c) => {
+    asegurar(altoCaja(c, pageWidth) + 4);
+    const y = doc.y;
+    doc.y = y + dibujarCaja(c, 32, y, pageWidth) + 4;
+  });
+  if (piePendiente) {
+    asegurar(altoPie(pageWidth));
+    const y = doc.y;
+    dibujarPie(32, y, pageWidth);
+    doc.y = y + altoPie(pageWidth);
   }
-
+  if (observaciones.length > 0) {
+    asegurar(40);
+    doc.fillColor(INK_FAINT).fontSize(7).font("Helvetica-Bold").text("OBSERVACIONES", 32, doc.y + 2, { characterSpacing: 0.5 });
+    doc.moveDown(0.2);
+    observaciones.forEach((o) => {
+      doc.fontSize(8).font("Helvetica");
+      asegurar(doc.heightOfString(o.texto, { width: pageWidth }) + 14);
+      doc.fillColor(INK).fontSize(8.5).font("Helvetica-Bold").text(o.titulo, 32, doc.y, { width: pageWidth });
+      doc.fillColor(INK_SOFT).fontSize(8).font("Helvetica").text(o.texto, 32, doc.y, { width: pageWidth });
+      doc.y += 4;
+    });
+  }
   if (!qrDibujado) {
-    cerrarColumnas();
-    doc.moveDown(0.4);
-    doc
-      .moveTo(32, doc.y)
-      .lineTo(32 + pageWidth, doc.y)
-      .dash(3, { space: 2 })
-      .strokeColor("#DDE1E6")
-      .stroke();
-    doc.undash();
-    doc.moveDown(0.5);
-    dibujarQr();
+    asegurar(ALTO_MINIMO_QR + 4);
+    // anclado al pie de la hoja, sin dejar un hueco debajo
+    dibujarQr(32, limite() - ALTO_MINIMO_QR, pageWidth, ALTO_MINIMO_QR);
   }
 
   doc.end();
